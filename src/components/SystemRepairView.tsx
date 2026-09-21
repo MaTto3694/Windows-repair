@@ -20,11 +20,10 @@ export const SystemRepairView: React.FC = () => {
   const [customSourceEnabled, setCustomSourceEnabled] = useState(false);
 
   const [componentStoreStats, setComponentStoreStats] = useState<{
-    initialSize: string;
     actualSize: string;
-    problemsFound: string;
+    reclaimablePackages: string;
+    cleanupRecommended: string;
     repairStatus: string;
-    finalState: string;
   } | null>(null);
 
   // [3] DISM Health Check
@@ -122,10 +121,10 @@ export const SystemRepairView: React.FC = () => {
     await createLogEntry({
       operation: 'Component_Store_Repair',
       command: 'DISM AnalyzeComponentStore & StartComponentCleanup',
-      exitCode: result.exitCode,
+      exitCode: cleanup.exitCode,
       output: log,
-      errorOutput: result.stderr,
-      result: 'STORE_RECLAIMED'
+      errorOutput: [analysis.stderr, cleanup.stderr].filter(Boolean).join('\n'),
+      result: cleanupSucceeded ? 'COMPLETED' : 'FAILED'
     });
   };
 
@@ -248,20 +247,20 @@ export const SystemRepairView: React.FC = () => {
           </h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <span className="text-slate-400 text-[11px]">Initial WinSxS Size</span>
-              <div className="font-bold text-slate-200 mt-1">{componentStoreStats.initialSize}</div>
+              <span className="text-slate-400 text-[11px]">Actual WinSxS Size</span>
+              <div className="font-bold text-slate-200 mt-1">{componentStoreStats.actualSize}</div>
             </div>
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <span className="text-slate-400 text-[11px]">Problems Found</span>
-              <div className="font-bold text-amber-400 mt-1">{componentStoreStats.problemsFound}</div>
+              <span className="text-slate-400 text-[11px]">Reclaimable Packages</span>
+              <div className="font-bold text-amber-400 mt-1">{componentStoreStats.reclaimablePackages}</div>
             </div>
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <span className="text-slate-400 text-[11px]">Repair Status</span>
-              <div className="font-bold text-emerald-400 mt-1">{componentStoreStats.repairStatus}</div>
+              <span className="text-slate-400 text-[11px]">Cleanup Recommended</span>
+              <div className="font-bold text-cyan-400 mt-1">{componentStoreStats.cleanupRecommended}</div>
             </div>
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <span className="text-slate-400 text-[11px]">Reclaimed Space</span>
-              <div className="font-bold text-cyan-400 mt-1">{componentStoreStats.finalState}</div>
+              <span className="text-slate-400 text-[11px]">Cleanup Status</span>
+              <div className={`font-bold mt-1 ${componentStoreStats.repairStatus.startsWith('Completed') ? 'text-emerald-400' : 'text-rose-400'}`}>{componentStoreStats.repairStatus}</div>
             </div>
           </div>
         </div>
