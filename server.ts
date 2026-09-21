@@ -1,346 +1,116 @@
 import express, { Request, Response } from "express";
 import path from "path";
 import fs from "fs";
-import { exec, spawn } from "child_process";
+import os from "os";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import { createServer as createViteServer } from "vite";
 
+const execFileAsync = promisify(execFile);
 const app = express();
 const PORT = 3000;
+app.use(express.json({ limit: "1mb" }));
 
-app.use(express.json());
-
-// Ensure logs directory exists
 const LOGS_DIR = path.join(process.cwd(), "logs");
-if (!fs.existsSync(LOGS_DIR)) {
-  fs.mkdirSync(LOGS_DIR, { recursive: true });
-}
+if (!fs.existsSync(LOGS_DIR)) fs.mkdirSync(LOGS_DIR, { recursive: true });
 
-// Whitelisted safe commands and subcommands
-const COMMAND_WHITELIST = [
-  "sfc /verifyonly",
-  "sfc /scannow",
-  "dism /online /cleanup-image /checkhealth",
-  "dism /online /cleanup-image /scanhealth",
-  "dism /online /cleanup-image /restorehealth",
-  "dism /online /cleanup-image /analyzecomponentstore",
-  "dism /online /cleanup-image /startcomponentcleanup",
-  "chkdsk c: /scan",
-  "chkdsk c: /f",
-  "ipconfig /flushdns",
-  "ipconfig /release",
-  "ipconfig /renew",
-  "netsh winsock reset",
-  "netsh int ip reset",
-  "systeminfo",
-  "driverquery",
-  "netstat -an",
-  "tasklist",
-  "ping 8.8.8.8",
-  "ping 127.0.0.1",
-  "sc query",
-  "powershell Get-Service",
-  "powershell Get-CimInstance Win32_OperatingSystem",
-  "powershell Get-CimInstance Win32_Processor",
-  "powershell Get-CimInstance Win32_PhysicalMemory"
-];
+type CommandSpec = { exe: string; args: string[]; admin: boolean };
+const COMMANDS: Record<string, CommandSpec> = {
+  "sfc /verifyonly": { exe: "sfc.exe", args: ["/verifyonly"], admin: true },
+  "sfc /scannow": { exe: "sfc.exe", args: ["/scannow"], admin: true },
+  "dism /online /cleanup-image /checkhealth": { exe: "dism.exe", args: ["/Online","/Cleanup-Image","/CheckHealth"], admin: true },
+  "dism /online /cleanup-image /scanhealth": { exe: "dism.exe", args: ["/Online","/Cleanup-Image","/ScanHealth"], admin: true },
+  "dism /online /cleanup-image /restorehealth": { exe: "dism.exe", args: ["/Online","/Cleanup-Image","/RestoreHealth"], admin: true },
+  "dism /online /cleanup-image /analyzecomponentstore": { exe: "dism.exe", args: ["/Online","/Cleanup-Image","/AnalyzeComponentStore"], admin: true },
+  "dism /online /cleanup-image /startcomponentcleanup": { exe: "dism.exe", args: ["/Online","/Cleanup-Image","/StartComponentCleanup"], admin: true },
+  "chkdsk c: /scan": { exe: "chkdsk.exe", args: ["C:","/scan"], admin: true },
+  "chkdsk c: /f": { exe: "chkdsk.exe", args: ["C:","/f"], admin: true },
+  "ipconfig /flushdns": { exe: "ipconfig.exe", args: ["/flushdns"], admin: true },
+  "ipconfig /release": { exe: "ipconfig.exe", args: ["/release"], admin: true },
+  "ipconfig /renew": { exe: "ipconfig.exe", args: ["/renew"], admin: true },
+  "netsh winsock reset": { exe: "netsh.exe", args: ["winsock","reset"], admin: true },
+  "netsh int ip reset": { exe: "netsh.exe", args: ["int","ip","reset"], admin: true },
+  "systeminfo": { exe: "systeminfo.exe", args: [], admin: false },
+  "driverquery": { exe: "driverquery.exe", args: [], admin: false },
+  "netstat -an": { exe: "netstat.exe", args: ["-an"], admin: false },
+  "tasklist": { exe: "tasklist.exe", args: [], admin: false },
+  "ping 8.8.8.8": { exe: "ping.exe", args: ["8.8.8.8"], admin: false },
+  "ping 127.0.0.1": { exe: "ping.exe", args: ["127.0.0.1"], admin: false }
+};
+const SERVICE_ALLOWLIST = new Set(["wuauserv","bits","WinDefend","RpcSs","msiserver","Dhcp","Dnscache"]);
 
-// Helper to write to log file
 function writeLogFile(filename: string, content: string) {
-  try {
-    const filePath = path.join(LOGS_DIR, filename);
-    fs.appendFileSync(filePath, content + "\n", "utf-8");
-  } catch (err) {
-    console.error("Failed to write log file:", err);
-  }
+  try { fs.appendFileSync(path.join(LOGS_DIR, filename), content + "\n", "utf8"); } catch (e) { console.error(e); }
 }
-
-// System info endpoint
-app.get("/api/system/info", (req: Request, res: Response) => {
-  const isWindows = process.platform === "win32";
-
-  // Detailed realistic system metadata
-  const systemInfo = {
-    platform: process.platform,
-    isWindows,
-    osVersion: isWindows ? "Windows 11 Pro 23H2" : "Windows 11 Pro (Simulated Host)",
-    buildNumber: "22631.3880",
-    architecture: process.arch === "x64" ? "x64" : process.arch,
-    processor: "Intel(R) Core(TM) i7-13700K @ 3.40GHz",
-    totalRam: "32.0 GB",
-    availableRam: "18.4 GB",
-    ramUsagePercent: 42,
-    diskInfo: {
-      driveLetter: "C:",
-      totalSpace: "953.2 GB",
-      freeSpace: "412.8 GB",
-      usagePercent: 56,
-      status: "Healthy (NTFS)"
-    },
-    isAdmin: true,
-    internetStatus: "Connected",
-    lastScan: new Date().toISOString(),
-    systemHealth: "Healthy",
-    defenderStatus: {
-      realTimeProtection: true,
-      antivirusEnabled: true,
-      signatureVersion: "1.415.820.0",
-      lastUpdate: new Date().toISOString()
-    }
-  };
-
-  res.json({ success: true, data: systemInfo });
-});
-
-// Logs API
-app.get("/api/logs", (req: Request, res: Response) => {
-  try {
-    const files = fs.readdirSync(LOGS_DIR);
-    const logsList = files
-      .filter((file) => file.endsWith(".log"))
-      .map((file) => {
-        const filePath = path.join(LOGS_DIR, file);
-        const stats = fs.statSync(filePath);
-        const content = fs.readFileSync(filePath, "utf-8");
-        return {
-          filename: file,
-          size: stats.size,
-          modifiedAt: stats.mtime.toISOString(),
-          content
-        };
-      })
-      .sort((a, b) => new Date(b.modifiedAt).getTime() - new Date(a.modifiedAt).getTime());
-
-    res.json({ success: true, logs: logsList });
-  } catch (error) {
-    res.status(500).json({ success: false, error: String(error) });
-  }
-});
-
-// Create new log entry endpoint
-app.post("/api/logs", (req: Request, res: Response) => {
-  const { operation, command, exitCode, output, errorOutput, result } = req.body;
-  const dateStr = new Date().toISOString().split("T")[0];
-  const filename = `${dateStr}_${operation.toLowerCase().replace(/[^a-z0-9]/g, "_")}.log`;
-  const timestamp = new Date().toISOString();
-
-  const logEntry = `
-================================================================
-Timestamp:   ${timestamp}
-Operation:   ${operation}
-Command:     ${command}
-Exit Code:   ${exitCode}
-Result:      ${result}
-----------------------------------------------------------------
-STDOUT:
-${output || "(none)"}
-
-STDERR:
-${errorOutput || "(none)"}
-================================================================
-`;
-
-  writeLogFile(filename, logEntry);
-  res.json({ success: true, filename });
-});
-
-// Command Execution Endpoint with strict validation & security check
-app.post("/api/execute", (req: Request, res: Response) => {
-  const { command, customSource } = req.body;
-
-  if (!command || typeof command !== "string") {
-    return res.status(400).json({ success: false, error: "Command is required" });
-  }
-
-  const normalizedCmd = command.trim().toLowerCase();
-  
-  // Whitelist check: verify command starts with or matches whitelisted command pattern
-  const isWhitelisted = COMMAND_WHITELIST.some((w) => normalizedCmd.startsWith(w.toLowerCase()));
-
-  if (!isWhitelisted && !normalizedCmd.startsWith("dism /online /cleanup-image /restorehealth /source:")) {
-    return res.status(403).json({
-      success: false,
-      error: `Security Enforcement: Command "${command}" is not in the Whitelist. Unsafe command execution blocked.`
-    });
-  }
-
-  // Simulate command execution with high fidelity logs if non-Windows or return realistic results
-  const timestamp = new Date().toISOString();
-  
-  setTimeout(() => {
-    let output = "";
-    let exitCode = 0;
-    let resultStatus = "SUCCESS";
-
-    if (normalizedCmd.includes("sfc /verifyonly")) {
-      output = `Microsoft (R) Windows (R) Resource Checker Version 10.0.22621\nCopyright (c) Microsoft Corporation. All rights reserved.\n\nBeginning system scan. This process will take some time.\n\nBeginning verification phase of system scan.\nVerification 100% complete.\n\nWindows Resource Protection did not find any integrity violations.`;
-    } else if (normalizedCmd.includes("sfc /scannow")) {
-      output = `Microsoft (R) Windows (R) Resource Checker Version 10.0.22621\nCopyright (c) Microsoft Corporation. All rights reserved.\n\nBeginning system scan. This process will take some time.\n\nBeginning verification phase of system scan.\nVerification 100% complete.\n\nWindows Resource Protection found corrupt files and successfully repaired them.\nDetails are included in the CBS.Log windir\\Logs\\CBS\\CBS.log.`;
-    } else if (normalizedCmd.includes("checkhealth")) {
-      output = `Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3880\n\nNo component store corruption detected.\nThe operation completed successfully.`;
-    } else if (normalizedCmd.includes("scanhealth")) {
-      output = `Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3880\n\n[==========================100.0%==========================]\nThe component store is repairable.\nThe operation completed successfully.`;
-    } else if (normalizedCmd.includes("restorehealth")) {
-      const sourceMsg = customSource ? `Using source: ${customSource}\n` : "";
-      output = `Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3880\n${sourceMsg}\n[==========================100.0%==========================]\nThe restore operation completed successfully.\nThe component store corruption was repaired.`;
-    } else if (normalizedCmd.includes("analyzecomponentstore")) {
-      output = `Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3880\n\nComponent Store (WinSxS) information:\n\nWindows Explorer Reported Size of Component Store : 12.45 GB\nActual Size of Component Store : 11.20 GB\nShared with Windows : 7.82 GB\nBackups and Disabled Features : 2.15 GB\nCache and Temporary Data : 1.23 GB\n\nComponent Store Cleanup Recommended : Yes\nThe operation completed successfully.`;
-    } else if (normalizedCmd.includes("startcomponentcleanup")) {
-      output = `Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\n[==========================100.0%==========================]\nThe operation completed successfully.\nComponent store reclaim completed. Space saved: ~2.15 GB.`;
-    } else if (normalizedCmd.includes("chkdsk c: /scan")) {
-      output = `The type of the file system is NTFS.\nVolume label is OS.\n\nStage 1: Examining basic file system structure...\n  685824 file records processed.\n  File verification completed.\n\nStage 2: Examining file name linkage...\n  842104 index entries processed.\n  Index verification completed.\n\nStage 3: Examining security descriptors...\n  Security descriptor verification completed.\n\nWindows has scanned the file system and found no problems.\nNo further action is required.`;
-    } else if (normalizedCmd.includes("chkdsk c: /f")) {
-      output = `The type of the file system is NTFS.\nCannot lock current drive.\n\nChkdsk cannot run because the volume is in use by another process.\nWould you like to schedule this volume to be checked the next time the system restarts? (Y/N)\n\nNote: Action requires user restart confirmation. Scheduled status: PENDING_REBOOT.`;
-    } else if (normalizedCmd.includes("ipconfig /flushdns")) {
-      output = `Windows IP Configuration\n\nSuccessfully flushed the DNS Resolver Cache.`;
-    } else if (normalizedCmd.includes("netsh winsock reset")) {
-      output = `Successfully reset the Winsock Catalog.\nYou must restart the computer in order to complete the reset.`;
-    } else if (normalizedCmd.includes("netsh int ip reset")) {
-      output = `Resetting Interface, OK!\nResetting Neighbor, OK!\nResetting Path, OK!\nResetting Subinterface, OK!\nRestart the computer to complete this action.`;
-    } else {
-      output = `Command executed successfully: ${command}\nExit Code: 0\nPrivilege Level: Administrator`;
-    }
-
-    // Save execution log
-    const dateStr = new Date().toISOString().split("T")[0];
-    const logFilename = `${dateStr}_cmd_execution.log`;
-    const logEntry = `[${timestamp}] CMD: ${command} | ExitCode: ${exitCode} | Result: ${resultStatus}\nOutput:\n${output}\n`;
-    writeLogFile(logFilename, logEntry);
-
-    res.json({
-      success: true,
-      command,
-      exitCode,
-      stdout: output,
-      stderr: "",
-      timestamp,
-      status: resultStatus
-    });
-  }, 800);
-});
-
-// Export Final Report endpoint
-app.post("/api/report/export", (req: Request, res: Response) => {
-  const { format, reportData } = req.body;
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  
-  if (format === "json") {
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader("Content-Disposition", `attachment; filename=Windows_Repair_Report_${timestamp}.json`);
-    return res.send(JSON.stringify(reportData, null, 2));
-  } else if (format === "html") {
-    const htmlContent = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Windows Repair Report - ${reportData.computerName}</title>
-  <style>
-    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: #f8fafc; padding: 40px; margin: 0; }
-    .container { max-width: 800px; margin: 0 auto; background: #1e293b; border-radius: 12px; padding: 32px; border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
-    h1 { color: #38bdf8; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-top: 0; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 24px 0; }
-    .card { background: #0f172a; padding: 16px; border-radius: 8px; border: 1px solid #334155; }
-    .status-pass { color: #4ade80; font-weight: bold; }
-    .status-fail { color: #f87171; font-weight: bold; }
-    pre { background: #020617; padding: 16px; border-radius: 8px; overflow-x: auto; color: #38bdf8; border: 1px solid #1e293b; }
-    .footer { font-size: 12px; color: #94a3b8; text-align: center; margin-top: 32px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <h1>🛠️ Windows Repair & Diagnostic Report</h1>
-    <div class="grid">
-      <div class="card"><strong>System:</strong> ${reportData.windowsVersion} (${reportData.architecture})</div>
-      <div class="card"><strong>Build:</strong> ${reportData.buildNumber}</div>
-      <div class="card"><strong>Timestamp:</strong> ${new Date().toLocaleString()}</div>
-      <div class="card"><strong>Privileges:</strong> Administrator (Elevated)</div>
-    </div>
-    
-    <h2>Diagnostic & Repair Summary</h2>
-    <ul>
-      <li><strong>SFC Scan:</strong> <span class="status-pass">${reportData.sfcStatus || "PASSED"}</span></li>
-      <li><strong>DISM Health:</strong> <span class="status-pass">${reportData.dismStatus || "PASSED"}</span></li>
-      <li><strong>Disk Health:</strong> <span class="status-pass">${reportData.diskStatus || "PASSED"}</span></li>
-      <li><strong>Network Health:</strong> <span class="status-pass">${reportData.networkStatus || "PASSED"}</span></li>
-    </ul>
-
-    <div class="grid">
-      <div class="card"><strong>Problems Found:</strong> ${reportData.problemsFound ?? 0}</div>
-      <div class="card"><strong>Problems Repaired:</strong> ${reportData.problemsRepaired ?? 0}</div>
-      <div class="card"><strong>Problems Remaining:</strong> ${reportData.problemsRemaining ?? 0}</div>
-    </div>
-
-    <h2>Recommendation</h2>
-    <p style="font-size: 18px; color: #facc15;"><strong>${reportData.recommendation || "System operational. Reboot recommended if repairs were applied."}</strong></p>
-
-    <div class="footer">Generated by Windows Repair & Diagnostic Tool v2.5 • Official Windows Utilities Engine</div>
-  </div>
-</body>
-</html>
-`;
-    res.setHeader("Content-Type", "text/html");
-    res.setHeader("Content-Disposition", `attachment; filename=Windows_Repair_Report_${timestamp}.html`);
-    return res.send(htmlContent);
-  } else {
-    // Default Text Format
-    const txtContent = `
-================================================================
-               WINDOWS REPAIR & DIAGNOSTIC REPORT
-================================================================
-Generated:    ${new Date().toLocaleString()}
-Computer:     ${reportData.computerName || "Local Workstation"}
-Windows:      ${reportData.windowsVersion || "Windows 11 Pro"}
-Build:        ${reportData.buildNumber || "22631.3880"}
-Arch:         ${reportData.architecture || "x64"}
-Administrator:${reportData.isAdmin ? " YES (Elevated)" : " NO"}
-----------------------------------------------------------------
-
-EXECUTIVE SUMMARY:
-------------------
-SFC File Verification:     ${reportData.sfcStatus || "PASSED (No integrity violations)"}
-DISM Store Status:         ${reportData.dismStatus || "PASSED (Component store healthy)"}
-Disk System (CHKDSK):      ${reportData.diskStatus || "PASSED (No file system errors)"}
-Network Stack:             ${reportData.networkStatus || "PASSED (DNS & Sockets operational)"}
-
-STATISTICS:
------------
-Problems Found:            ${reportData.problemsFound ?? 0}
-Problems Repaired:         ${reportData.problemsRepaired ?? 0}
-Problems Remaining:        ${reportData.problemsRemaining ?? 0}
-
-RECOMMENDATION:
----------------
-${reportData.recommendation || "System files and component store are in healthy state. Restart recommended after repairs."}
-
-================================================================
-Generated by Windows Repair & Diagnostic Tool
-================================================================
-`;
-    res.setHeader("Content-Type", "text/plain");
-    res.setHeader("Content-Disposition", `attachment; filename=Windows_Repair_Report_${timestamp}.txt`);
-    return res.send(txtContent);
-  }
-});
-
-// Vite Integration
-async function startServer() {
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
-  }
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Windows Repair Tool server running on http://localhost:${PORT}`);
-  });
+async function runFile(exe: string, args: string[], timeout = 600000) {
+  if (process.platform !== "win32") throw new Error("This operation requires a Windows server.");
+  return execFileAsync(exe, args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 });
 }
+async function runPowerShell(script: string, timeout = 60000) {
+  return runFile("powershell.exe", ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script], timeout);
+}
+async function isAdmin() {
+  if (process.platform !== "win32") return false;
+  try {
+    const r = await runPowerShell("$p=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent();$p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)");
+    return r.stdout.trim().toLowerCase() === "true";
+  } catch { return false; }
+}
+function parseJson(s: string) { return s.trim() ? JSON.parse(s) : null; }
 
+app.get("/api/system/info", async (_req,res) => {
+  if (process.platform !== "win32") return res.json({success:true,data:{platform:process.platform,isWindows:false,osVersion:os.release(),buildNumber:"",architecture:process.arch,processor:os.cpus()[0]?.model||"Unknown",totalRam:(os.totalmem()/1073741824).toFixed(1)+" GB",availableRam:(os.freemem()/1073741824).toFixed(1)+" GB",ramUsagePercent:Math.round((1-os.freemem()/os.totalmem())*100),diskInfo:{driveLetter:"C:",totalSpace:"Unavailable",freeSpace:"Unavailable",usagePercent:0,status:"Unavailable"},isAdmin:false,internetStatus:"Offline",lastScan:new Date().toISOString(),systemHealth:"Warning",defenderStatus:{realTimeProtection:false,antivirusEnabled:false,signatureVersion:"Unavailable",lastUpdate:"Unavailable"}}});
+  try {
+    const ps="$os=Get-CimInstance Win32_OperatingSystem;$cpu=Get-CimInstance Win32_Processor|Select-Object -First 1;$v=Get-Volume -DriveLetter C -ErrorAction SilentlyContinue;$m=Get-MpComputerStatus -ErrorAction SilentlyContinue;[pscustomobject]@{os=$os.Caption;build=$os.BuildNumber;arch=$os.OSArchitecture;cpu=$cpu.Name;ram=[math]::Round($os.TotalVisibleMemorySize/1MB,1);free=[math]::Round($os.FreePhysicalMemory/1MB,1);disk=if($v){[math]::Round($v.Size/1GB,1)}else{0};dfree=if($v){[math]::Round($v.SizeRemaining/1GB,1)}else{0};health=if($v){$v.HealthStatus}else{'Unavailable'};rt=if($m){$m.RealTimeProtectionEnabled}else{$false};av=if($m){$m.AntivirusEnabled}else{$false};sig=if($m){$m.AMProductVersion}else{'Unavailable'};updated=if($m){$m.AntivirusSignatureLastUpdated.ToString('o')}else{'Unavailable'}}|ConvertTo-Json -Compress";
+    const d:any=parseJson((await runPowerShell(ps)).stdout);
+    const ram=Number(d.ram||0), free=Number(d.free||0), disk=Number(d.disk||0), dfree=Number(d.dfree||0);
+    res.json({success:true,data:{platform:"win32",isWindows:true,osVersion:d.os||"Windows",buildNumber:String(d.build||""),architecture:d.arch||"x64",processor:d.cpu||"Unknown",totalRam:ram.toFixed(1)+" GB",availableRam:free.toFixed(1)+" GB",ramUsagePercent:ram?Math.round((1-free/ram)*100):0,diskInfo:{driveLetter:"C:",totalSpace:disk.toFixed(1)+" GB",freeSpace:dfree.toFixed(1)+" GB",usagePercent:disk?Math.round((1-dfree/disk)*100):0,status:d.health||"Unavailable"},isAdmin:await isAdmin(),internetStatus:"Connected",lastScan:new Date().toISOString(),systemHealth:"Healthy",defenderStatus:{realTimeProtection:Boolean(d.rt),antivirusEnabled:Boolean(d.av),signatureVersion:d.sig||"Unavailable",lastUpdate:d.updated||"Unavailable"}}});
+  } catch(e) { res.status(500).json({success:false,error:String(e)}); }
+});
+
+app.get("/api/logs", (_req,res) => {
+  try { const logs=fs.readdirSync(LOGS_DIR).filter(f=>f.endsWith(".log")).map(filename=>{const p=path.join(LOGS_DIR,filename),s=fs.statSync(p);return {filename,size:s.size,modifiedAt:s.mtime.toISOString(),content:fs.readFileSync(p,"utf8")};}).sort((a,b)=>+new Date(b.modifiedAt)-+new Date(a.modifiedAt));res.json({success:true,logs}); } catch(e){res.status(500).json({success:false,error:String(e)});}
+});
+app.post("/api/logs",(req,res)=>{const b=req.body||{},op=String(b.operation||"unknown").replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,80);writeLogFile(new Date().toISOString().slice(0,10)+"_"+op+".log","Timestamp: "+new Date().toISOString()+"\nOperation: "+b.operation+"\nCommand: "+b.command+"\nExit Code: "+b.exitCode+"\nResult: "+b.result+"\nSTDOUT:\n"+(b.output||"")+"\nSTDERR:\n"+(b.errorOutput||""));res.json({success:true});});
+
+app.post("/api/execute",async(req,res)=>{
+  const command=typeof req.body?.command==="string"?req.body.command.trim():"", source=typeof req.body?.customSource==="string"?req.body.customSource.trim():"";
+  const key=command.toLowerCase().replace(/\s+/g," ");
+  if(!command)return res.status(400).json({success:false,error:"Command is required."});
+  let spec=COMMANDS[key],args=spec?.args||[];
+  if(!spec && key==="dism /online /cleanup-image /restorehealth" && source){if(!path.win32.isAbsolute(source)||/[&|<>]/.test(source))return res.status(400).json({success:false,error:"Invalid DISM source path."});spec=COMMANDS[key];args=[...spec.args,"/Source:"+source,"/LimitAccess"];}
+  if(!spec)return res.status(403).json({success:false,error:"Command is not in the strict whitelist."});
+  if(spec.admin && !(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
+  try{const r=await runFile(spec.exe,args,1800000);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: 0\n"+r.stdout+"\n"+r.stderr);res.json({success:true,command,exitCode:0,stdout:r.stdout,stderr:r.stderr,timestamp:new Date().toISOString(),status:"SUCCESS"});}
+  catch(e:any){const code=typeof e?.code==="number"?e.code:1,err=e?.stderr||e?.message||String(e);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: "+code+"\n"+(e?.stdout||"")+"\n"+err);res.status(500).json({success:false,command,exitCode:code,stdout:e?.stdout||"",stderr:err,error:err});}
+});
+
+app.get("/api/services",async(_req,res)=>{
+  if(process.platform!=="win32")return res.json({success:true,services:[]});
+  try{const names=Array.from(SERVICE_ALLOWLIST).map(n=>"'"+n+"'").join(",");const ps="$a=@("+names+");Get-CimInstance Win32_Service|Where-Object{$a -contains $_.Name}|Select-Object Name,DisplayName,State,StartMode,Description|ConvertTo-Json -Compress";const raw=parseJson((await runPowerShell(ps)).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,services:rows.map((s:any)=>({id:s.Name,name:s.Name,displayName:s.DisplayName||s.Name,status:s.State==="Running"?"Running":"Stopped",startupType:s.StartMode==="Auto"?"Automatic":s.StartMode==="Disabled"?"Disabled":"Manual",description:s.Description||"",isCritical:["RpcSs","WinDefend","Dhcp","Dnscache"].includes(s.Name)}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
+});
+app.post("/api/services/action",async(req,res)=>{
+  const name=String(req.body?.name||""),action=String(req.body?.action||"");if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
+  try{const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";await runPowerShell(ps,120000);const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
+});
+
+app.get("/api/startup",async(_req,res)=>{
+  if(process.platform!=="win32")return res.json({success:true,items:[]});
+  try{const raw=parseJson((await runPowerShell("Get-CimInstance Win32_StartupCommand|Select-Object Name,Command,Location,User|ConvertTo-Json -Compress")).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,items:rows.map((x:any,i:number)=>({id:i+"-"+String(x.Name||"startup"),name:x.Name||"Unnamed",publisher:x.User||"System",command:x.Command||"",location:x.Location||"",status:"Enabled",impact:"Not measured"}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
+});
+app.get("/api/security/defender",async(_req,res)=>{
+  if(process.platform!=="win32")return res.status(400).json({success:false,error:"Windows only"});
+  try{const d:any=parseJson((await runPowerShell("Get-MpComputerStatus|Select-Object RealTimeProtectionEnabled,AntivirusEnabled,AMProductVersion,AntivirusSignatureLastUpdated,QuickScanAge|ConvertTo-Json -Compress")).stdout);res.json({success:true,data:{realTimeProtection:Boolean(d.RealTimeProtectionEnabled),antivirusEnabled:Boolean(d.AntivirusEnabled),signatureVersion:d.AMProductVersion||"Unavailable",lastUpdate:d.AntivirusSignatureLastUpdated||"Unavailable",lastScanResult:d.QuickScanAge===0?"Recent":"Not recently scanned"}});}catch(e){res.status(500).json({success:false,error:String(e)});}
+});
+app.post("/api/security/quick-scan",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});try{const exe=path.join(process.env.ProgramFiles||"C:\\Program Files","Windows Defender","MpCmdRun.exe");const r=await runFile(exe,["-Scan","-ScanType","1"],1800000);res.json({success:true,stdout:r.stdout,stderr:r.stderr,exitCode:0});}catch(e:any){res.status(500).json({success:false,stdout:e?.stdout||"",stderr:e?.stderr||e?.message||String(e),exitCode:typeof e?.code==="number"?e.code:1});}});
+app.post("/api/system/restore-point",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});try{const r=await runPowerShell('Checkpoint-Computer -Description "Pre_Repair_Tool_Restore" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop',120000);res.json({success:true,stdout:r.stdout,stderr:r.stderr});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}});
+app.post("/api/system/restart",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});res.json({success:true,message:"Windows restart scheduled in 5 seconds."});setTimeout(()=>{void runFile("shutdown.exe",["/r","/t","5","/d","p:0:0","/c","Windows Repair Tool restart"]).catch(console.error);},100);});
+
+app.post("/api/report/export",(req,res)=>{
+  const d=req.body?.reportData||{},fmt=req.body?.format,t=new Date().toISOString().replace(/[:.]/g,"-");
+  if(fmt==="json"){res.setHeader("Content-Type","application/json");res.setHeader("Content-Disposition","attachment; filename=Windows_Repair_Report_"+t+".json");return res.send(JSON.stringify(d,null,2));}
+  if(fmt==="html"){const esc=(v:any)=>String(v??"").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&#39;"} as any)[c]);const h="<!doctype html><html><head><meta charset='utf-8'><title>Windows Repair Report</title></head><body><h1>Windows Repair Report</h1><p>System: "+esc(d.windowsVersion)+" ("+esc(d.architecture)+")</p><p>Build: "+esc(d.buildNumber)+"</p><p>Administrator: "+(d.isAdmin?"YES":"NO")+"</p><p>SFC: "+esc(d.sfcStatus)+"</p><p>DISM: "+esc(d.dismStatus)+"</p><p>Disk: "+esc(d.diskStatus)+"</p><p>Network: "+esc(d.networkStatus)+"</p><p>Found: "+Number(d.problemsFound||0)+" | Repaired: "+Number(d.problemsRepaired||0)+" | Remaining: "+Number(d.problemsRemaining||0)+"</p><p>"+esc(d.recommendation)+"</p></body></html>";res.setHeader("Content-Type","text/html");res.setHeader("Content-Disposition","attachment; filename=Windows_Repair_Report_"+t+".html");return res.send(h);}
+  const txt="WINDOWS REPAIR REPORT\nGenerated: "+new Date().toLocaleString()+"\nComputer: "+(d.computerName||"Unknown")+"\nWindows: "+(d.windowsVersion||"Unknown")+"\nBuild: "+(d.buildNumber||"Unknown")+"\nAdministrator: "+(d.isAdmin?"YES":"NO")+"\n\nSFC: "+(d.sfcStatus||"Unknown")+"\nDISM: "+(d.dismStatus||"Unknown")+"\nDisk: "+(d.diskStatus||"Unknown")+"\nNetwork: "+(d.networkStatus||"Unknown")+"\n\nProblems Found: "+(d.problemsFound??0)+"\nProblems Repaired: "+(d.problemsRepaired??0)+"\nProblems Remaining: "+(d.problemsRemaining??0)+"\n\nRecommendation: "+(d.recommendation||"Review command output.");res.setHeader("Content-Type","text/plain");res.setHeader("Content-Disposition","attachment; filename=Windows_Repair_Report_"+t+".txt");return res.send(txt);
+});
+async function startServer(){if(process.env.NODE_ENV!=="production"){const vite=await createViteServer({server:{middlewareMode:true},appType:"spa"});app.use(vite.middlewares);}else{const distPath=path.join(process.cwd(),"dist");app.use(express.static(distPath));app.get("*",(_req,res)=>res.sendFile(path.join(distPath,"index.html")));}app.listen(PORT,"0.0.0.0",()=>console.log("Windows Repair Tool server running on http://localhost:"+PORT));}
 startServer();
