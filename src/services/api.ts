@@ -85,3 +85,7 @@ export async function downloadReport(format: 'txt'|'json'|'html', reportData: Re
   a.href=url; a.download='Windows_Repair_Report_'+new Date().toISOString().split('T')[0]+'.'+format;
   document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
 }
+
+export async function elevateToAdministrator() {
+  return jsonFetch('/api/system/elevate', { method:'POST' });
+}
