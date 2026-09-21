@@ -29,8 +29,8 @@ export const AboutView: React.FC = () => {
           </div>
           <div>
             <h3 className="text-lg font-black text-slate-100">Windows Repair & Diagnostic Tool</h3>
-            <p className="text-xs text-cyan-400 font-mono mt-0.5">Version 2.5 PRO • Windows 10/11 Architecture</p>
-            <p className="text-xs text-slate-400 mt-1">Built with React, Express, PyInstaller, and Native Windows APIs.</p>
+            <p className="text-xs text-cyan-400 font-mono mt-0.5">Version 2.5 • Windows Diagnostic & Repair</p>
+            <p className="text-xs text-slate-400 mt-1">Built with React, Express, and native Windows command/API integrations.</p>
           </div>
         </div>
 
