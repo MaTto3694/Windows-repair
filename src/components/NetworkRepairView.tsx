@@ -20,10 +20,10 @@ export const NetworkRepairView: React.FC = () => {
   const [confirmationCommand, setConfirmationCommand] = useState<string | null>(null);
 
   const [netStatus, setNetStatus] = useState({
-    ipAddress: '192.168.1.105',
-    gateway: '192.168.1.1',
-    dnsServer: '8.8.8.8 / 1.1.1.1',
-    internet: 'Connected (1000 Mbps Full Duplex)'
+    ipAddress: 'Not queried',
+    gateway: 'Not queried',
+    dnsServer: 'Not queried',
+    internet: 'Not queried'
   });
 
   const executeNetworkCmd = async (cmd: string) => {
@@ -37,16 +37,8 @@ export const NetworkRepairView: React.FC = () => {
 
     setTerminalOutput(result.stdout || result.stderr);
 
-    // Update status if renewal or reset occurred
-    if (cmd.includes('flushdns')) {
-      setNetStatus((prev) => ({ ...prev, dnsServer: '8.8.8.8 (Flushed Cache)' }));
-    } else if (cmd.includes('release')) {
-      setNetStatus((prev) => ({ ...prev, ipAddress: '0.0.0.0 (Released)', internet: 'Disconnected' }));
-    } else if (cmd.includes('renew')) {
-      setNetStatus((prev) => ({ ...prev, ipAddress: '192.168.1.105 (DHCP Renewed)', internet: 'Connected (1000 Mbps)' }));
-    } else if (cmd.includes('winsock') || cmd.includes('int ip')) {
-      setNetStatus((prev) => ({ ...prev, internet: 'Connected (Stack Reset Required Reboot)' }));
-    }
+    // Do not invent adapter/IP/DNS values after a repair command.
+    // The command output remains the source of truth until a live status endpoint is added.
 
     await createLogEntry({
       operation: 'Network_Repair',
@@ -184,7 +176,7 @@ export const NetworkRepairView: React.FC = () => {
             <Terminal className="w-4 h-4 text-cyan-400" />
             <span>Administrator: Network Diagnostic Console Output</span>
           </div>
-          <span>Winsock Catalog Status</span>
+          <span>Live command output</span>
         </div>
         <pre className="p-4 text-xs font-mono text-cyan-300 leading-relaxed overflow-x-auto min-h-[160px] max-h-[320px]">
           {terminalOutput || '// Ready to perform network diagnostics...\n// Select an operation above.'}
