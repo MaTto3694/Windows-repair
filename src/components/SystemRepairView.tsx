@@ -99,23 +99,29 @@ export const SystemRepairView: React.FC = () => {
     setProgress(10);
     setTerminalOutput('Analyzing WinSxS Component Store...\n');
 
-    let result = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /AnalyzeComponentStore');
+    const analysis = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /AnalyzeComponentStore');
+    let result = analysis;
     let log = `--- COMPONENT STORE ANALYSIS ---\n${result.stdout}\n\nCleaning superseded packages...\n`;
     setTerminalOutput(log);
     setProgress(60);
 
-    result = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /StartComponentCleanup');
+    const cleanup = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /StartComponentCleanup');
+    result = cleanup;
     log += `--- COMPONENT STORE CLEANUP ---\n${result.stdout}\n`;
     setTerminalOutput(log);
     setProgress(100);
     setActiveAction(null);
 
+    const analysisText = result.stdout || '';
+    const cleanupSucceeded = result.exitCode === 0;
+    const sizeMatch = analysisText.match(/Actual Size of Component Store\s*:\s*([^\r\n]+)/i);
+    const reclaimMatch = analysisText.match(/Number of Reclaimable Packages\s*:\s*([^\r\n]+)/i);
+    const recommendedMatch = analysisText.match(/Component Store Cleanup Recommended\s*:\s*([^\r\n]+)/i);
     setComponentStoreStats({
-      initialSize: '12.45 GB',
-      actualSize: '10.30 GB',
-      problemsFound: 'Superseded Package Bloat & Cached Temp Files',
-      repairStatus: 'Completed Successfully',
-      finalState: 'Reclaimed ~2.15 GB Disk Space'
+      actualSize: sizeMatch?.[1]?.trim() || 'Not reported',
+      reclaimablePackages: reclaimMatch?.[1]?.trim() || 'Not reported',
+      cleanupRecommended: recommendedMatch?.[1]?.trim() || 'Not reported',
+      repairStatus: cleanupSucceeded ? 'Completed (exit code 0)' : 'Failed (exit code ' + result.exitCode + ')'
     });
 
     await createLogEntry({
@@ -124,7 +130,7 @@ export const SystemRepairView: React.FC = () => {
       exitCode: cleanup.exitCode,
       output: log,
       errorOutput: [analysis.stderr, cleanup.stderr].filter(Boolean).join('\n'),
-      result: cleanupSucceeded ? 'COMPLETED' : 'FAILED'
+      result: cleanup.exitCode === 0 ? 'COMPLETED' : 'FAILED'
     });
   };
 
