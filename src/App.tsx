@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NavigationTab, SystemInfo } from './types';
-import { fetchSystemInfo, fetchLogFiles } from './services/api';
+import { fetchSystemInfo, fetchLogFiles, elevateToAdministrator } from './services/api';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { AdminModal } from './components/AdminModal';
@@ -41,15 +41,14 @@ export default function App() {
     setIsAdminModalOpen(true);
   };
 
-  const handleConfirmAdminElevation = () => {
-    setIsAdminModalOpen(false);
-    // Refresh info with elevated status
-    if (systemInfo) {
-      setSystemInfo({
-        ...systemInfo,
-        isAdmin: true,
-        systemHealth: 'Healthy'
-      });
+  const handleConfirmAdminElevation = async () => {
+    try {
+      setIsAdminModalOpen(false);
+      await elevateToAdministrator();
+      window.setTimeout(() => window.location.reload(), 2500);
+    } catch (error) {
+      setIsAdminModalOpen(false);
+      window.alert(error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -104,14 +103,12 @@ export default function App() {
 
           {activeTab === 'security' && (
             <SecurityView
-              defenderStatus={
-                systemInfo?.defenderStatus || {
-                  realTimeProtection: true,
-                  antivirusEnabled: true,
-                  signatureVersion: '1.415.820.0',
-                  lastUpdate: new Date().toLocaleDateString()
-                }
-              }
+              defenderStatus={systemInfo?.defenderStatus || {
+                realTimeProtection: false,
+                antivirusEnabled: false,
+                signatureVersion: 'Unavailable',
+                lastUpdate: 'Unavailable'
+              }}
             />
           )}
 
