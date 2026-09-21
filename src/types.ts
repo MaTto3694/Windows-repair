@@ -1,0 +1,115 @@
+export type SystemStatusState = 'Healthy' | 'Warning' | 'Critical' | 'Scanning' | 'Repairing';
+
+export interface DiskInfo {
+  driveLetter: string;
+  totalSpace: string;
+  freeSpace: string;
+  usagePercent: number;
+  status: string;
+}
+
+export interface DefenderStatus {
+  realTimeProtection: boolean;
+  antivirusEnabled: boolean;
+  signatureVersion: string;
+  lastUpdate: string;
+  lastScanResult?: string;
+}
+
+export interface SystemInfo {
+  platform: string;
+  isWindows: boolean;
+  osVersion: string;
+  buildNumber: string;
+  architecture: string;
+  processor: string;
+  totalRam: string;
+  availableRam: string;
+  ramUsagePercent: number;
+  diskInfo: DiskInfo;
+  isAdmin: boolean;
+  internetStatus: 'Connected' | 'Limited' | 'Offline';
+  lastScan: string;
+  systemHealth: SystemStatusState;
+  defenderStatus: DefenderStatus;
+}
+
+export interface WindowsServiceItem {
+  id: string;
+  name: string;
+  displayName: string;
+  status: 'Running' | 'Stopped';
+  startupType: 'Automatic' | 'Manual' | 'Disabled';
+  description: string;
+  isCritical: boolean;
+}
+
+export interface StartupItem {
+  id: string;
+  name: string;
+  publisher: string;
+  command: string;
+  location: string;
+  status: 'Enabled' | 'Disabled';
+  impact: 'High' | 'Medium' | 'Low' | 'Not measured';
+}
+
+export interface LogFileEntry {
+  filename: string;
+  size: number;
+  modifiedAt: string;
+  content: string;
+}
+
+export interface WhitelistedCommand {
+  id: string;
+  command: string;
+  description: string;
+  category: 'System' | 'DISM' | 'Disk' | 'Network' | 'Diagnostics' | 'Services';
+  requiresAdmin: boolean;
+}
+
+export interface AutoRepairStep {
+  id: string;
+  stepNumber: number;
+  title: string;
+  description: string;
+  command?: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+  logOutput?: string;
+  issuesFound?: number;
+  issuesFixed?: number;
+}
+
+export interface RepairReportData {
+  computerName: string;
+  windowsVersion: string;
+  buildNumber: string;
+  architecture: string;
+  isAdmin: boolean;
+  sfcStatus: string;
+  dismStatus: string;
+  diskStatus: string;
+  networkStatus: string;
+  problemsFound: number;
+  problemsRepaired: number;
+  problemsRemaining: number;
+  recommendation: string;
+  timestamp: string;
+}
+
+export type NavigationTab = 
+  | 'dashboard'
+  | 'scan'
+  | 'dism'
+  | 'disk'
+  | 'network'
+  | 'services'
+  | 'startup'
+  | 'security'
+  | 'autorepair'
+  | 'console'
+  | 'logs'
+  | 'builder'
+  | 'settings'
+  | 'about';

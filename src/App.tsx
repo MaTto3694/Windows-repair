@@ -1,0 +1,144 @@
+import React, { useState, useEffect } from 'react';
+import { NavigationTab, SystemInfo } from './types';
+import { fetchSystemInfo, fetchLogFiles } from './services/api';
+import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
+import { AdminModal } from './components/AdminModal';
+import { DashboardView } from './components/DashboardView';
+import { SystemScanView } from './components/SystemScanView';
+import { SystemRepairView } from './components/SystemRepairView';
+import { DiskCheckView } from './components/DiskCheckView';
+import { NetworkRepairView } from './components/NetworkRepairView';
+import { ServicesView } from './components/ServicesView';
+import { StartupView } from './components/StartupView';
+import { SecurityView } from './components/SecurityView';
+import { AutoRepairView } from './components/AutoRepairView';
+import { ConsoleView } from './components/ConsoleView';
+import { LogsReportsView } from './components/LogsReportsView';
+import { StandalonePackageView } from './components/StandalonePackageView';
+import { SettingsView } from './components/SettingsView';
+import { AboutView } from './components/AboutView';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
+  const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
+  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [logsCount, setLogsCount] = useState<number>(0);
+
+  useEffect(() => {
+    const initData = async () => {
+      const info = await fetchSystemInfo();
+      setSystemInfo(info);
+
+      const logsList = await fetchLogFiles();
+      setLogsCount(logsList.length);
+    };
+
+    initData();
+  }, []);
+
+  const handleRestartAdmin = () => {
+    setIsAdminModalOpen(true);
+  };
+
+  const handleConfirmAdminElevation = () => {
+    setIsAdminModalOpen(false);
+    // Refresh info with elevated status
+    if (systemInfo) {
+      setSystemInfo({
+        ...systemInfo,
+        isAdmin: true,
+        systemHealth: 'Healthy'
+      });
+    }
+  };
+
+  const handleTriggerAutoRepair = () => {
+    setActiveTab('autorepair');
+  };
+
+  const handleRunQuickScan = () => {
+    setActiveTab('scan');
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+      {/* Top Header Navbar */}
+      <Navbar
+        systemInfo={systemInfo}
+        onRestartAdmin={handleRestartAdmin}
+        onTriggerAutoRepair={handleTriggerAutoRepair}
+        isScanning={systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing'}
+      />
+
+      {/* Main Body Layout */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Navigation Sidebar */}
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          logsCount={logsCount}
+        />
+
+        {/* View Content Canvas */}
+        <main className="flex-1 overflow-y-auto bg-slate-950 text-slate-100 p-2 sm:p-4">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              systemInfo={systemInfo}
+              onNavigate={setActiveTab}
+              onRunQuickScan={handleRunQuickScan}
+            />
+          )}
+
+          {activeTab === 'scan' && <SystemScanView />}
+
+          {activeTab === 'dism' && <SystemRepairView />}
+
+          {activeTab === 'disk' && <DiskCheckView />}
+
+          {activeTab === 'network' && <NetworkRepairView />}
+
+          {activeTab === 'services' && <ServicesView />}
+
+          {activeTab === 'startup' && <StartupView />}
+
+          {activeTab === 'security' && (
+            <SecurityView
+              defenderStatus={
+                systemInfo?.defenderStatus || {
+                  realTimeProtection: true,
+                  antivirusEnabled: true,
+                  signatureVersion: '1.415.820.0',
+                  lastUpdate: new Date().toLocaleDateString()
+                }
+              }
+            />
+          )}
+
+          {activeTab === 'autorepair' && (
+            <AutoRepairView systemInfo={systemInfo} />
+          )}
+
+          {activeTab === 'console' && <ConsoleView />}
+
+          {activeTab === 'logs' && (
+            <LogsReportsView onRefreshLogsCount={setLogsCount} />
+          )}
+
+          {activeTab === 'builder' && <StandalonePackageView />}
+
+          {activeTab === 'settings' && <SettingsView />}
+
+          {activeTab === 'about' && <AboutView />}
+        </main>
+      </div>
+
+      {/* Administrator Elevation Modal */}
+      <AdminModal
+        isOpen={isAdminModalOpen}
+        onClose={() => setIsAdminModalOpen(false)}
+        onElevate={handleConfirmAdminElevation}
+      />
+    </div>
+  );
+}

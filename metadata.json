@@ -1,0 +1,6 @@
+{
+  "name": "Windows Repair & Diagnostic Tool",
+  "description": "Professional Windows System Repair & Diagnostic Tool with SFC, DISM, CHKDSK, Windows Update & Network Repair, Service Management, Auto Repair, and System Logging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
