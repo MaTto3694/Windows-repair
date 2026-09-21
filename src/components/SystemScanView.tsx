@@ -50,7 +50,8 @@ export const SystemScanView: React.FC = () => {
 
     setOutputLog(result.stdout || result.stderr);
 
-    const corruptFound = result.stdout.toLowerCase().includes('corrupt') || result.stdout.toLowerCase().includes('integrity violations');
+    const text = (result.stdout + '\n' + result.stderr).toLowerCase();
+    const corruptFound = text.includes('integrity violations') || text.includes('found corrupt') || text.includes('corrupt files');
     
     setScanResults({
       corruptFound,
@@ -67,7 +68,7 @@ export const SystemScanView: React.FC = () => {
       exitCode: result.exitCode,
       output: result.stdout,
       errorOutput: result.stderr,
-      result: corruptFound ? 'INTEGRITY_VIOLATIONS_FOUND' : 'PASSED'
+      result: result.exitCode === 0 ? (corruptFound ? 'INTEGRITY_VIOLATIONS_FOUND' : 'PASSED') : 'FAILED'
     });
   };
 
@@ -95,19 +96,26 @@ export const SystemScanView: React.FC = () => {
 
     setOutputLog(result.stdout || result.stderr);
 
-    const corruptFound = result.stdout.toLowerCase().includes('corrupt');
-    const repaired = result.stdout.toLowerCase().includes('successfully repaired');
+    const text = (result.stdout + '\n' + result.stderr).toLowerCase();
+    const corruptFound = text.includes('found corrupt') || text.includes('corrupt files') || text.includes('integrity violations');
+    const repaired = text.includes('successfully repaired');
+    const noViolations = text.includes('did not find any integrity violations');
     const remainingUnrepaired = corruptFound && !repaired;
+    const commandFailed = result.exitCode !== 0;
 
     setScanResults({
       corruptFound,
       repaired,
       remainingUnrepaired,
-      summary: repaired
-        ? 'Corrupt files detected and successfully repaired by Windows Resource Protection.'
+      summary: commandFailed
+        ? `SFC exited with code ${result.exitCode}. Review the command output.`
+        : repaired
+        ? 'Corrupt files were reported as successfully repaired by Windows Resource Protection.'
         : corruptFound
-        ? 'Corrupt files detected but could not be repaired automatically. Consider running DISM RestoreHealth.'
-        : 'No corrupt files found. System integrity verified 100%.'
+        ? 'Corrupt files were reported but not all were confirmed repaired. Consider running DISM RestoreHealth.'
+        : noViolations
+        ? 'Windows Resource Protection reported no integrity violations.'
+        : 'SFC completed; review the detailed output for the exact result.'
     });
 
     await createLogEntry({
@@ -116,7 +124,7 @@ export const SystemScanView: React.FC = () => {
       exitCode: result.exitCode,
       output: result.stdout,
       errorOutput: result.stderr,
-      result: repaired ? 'REPAIRED' : corruptFound ? 'CORRUPT_UNREPAIRED' : 'PASSED'
+      result: commandFailed ? 'FAILED' : repaired ? 'REPAIRED' : corruptFound ? 'CORRUPT_UNREPAIRED' : 'PASSED'
     });
   };
 
