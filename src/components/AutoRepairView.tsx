@@ -30,32 +30,30 @@ export const AutoRepairView: React.FC<AutoRepairViewProps> = ({systemInfo}) => {
    if(!systemInfo.isAdmin){setError('Administrator privileges are required. Run the server elevated.');return;}
    setError('');setReport(null);setSteps(initialSteps);setIsRunning(true);
    const results:{[key:string]:{success:boolean;stdout:string;stderr:string;exitCode:number}}={};
-   let found=0,fixed=0;
+   let diagnosticsIndicateIssues=false;
    try{
      for(let i=0;i<9;i++){
        setCurrent(i);setStep(i,{status:'running'});
-       let out='', ok=true, code=0, err='', foundHere=0,fixedHere=0;
+       let out='', ok=true, code=0, err='';
        try{
          if(i===0){const r=await createRestorePoint();out=(r.stdout||'')+(r.stderr||'')||'Restore point created.';ok=true;}
          else if(i===1){out='OS: '+systemInfo.osVersion+' | Build: '+systemInfo.buildNumber+' | Arch: '+systemInfo.architecture+' | Admin: '+systemInfo.isAdmin;}
          else {const cmd=['sfc /verifyonly','DISM /Online /Cleanup-Image /ScanHealth','DISM /Online /Cleanup-Image /RestoreHealth','sfc /scannow','chkdsk C: /scan','ipconfig /flushdns'][i-2];const r=await executeWhitelistedCommand(cmd);out=r.stdout;err=r.stderr;code=r.exitCode;ok=r.success&&code===0;results[cmd]={success:r.success,stdout:r.stdout,stderr:r.stderr,exitCode:r.exitCode};
-           const low=out.toLowerCase();
-           if(i===2 && (low.includes('violations')||low.includes('corrupt'))){foundHere=1;}
-           if(i===3 && low.includes('repairable')){foundHere=1;}
-           if(i===4 && ok && (low.includes('restor')||low.includes('completed'))){fixedHere=1;}
-           if(i===5 && ok && (low.includes('repaired')||low.includes('did not find any integrity violations'))){fixedHere=1;}
+           const low=(out+'\n'+err).toLowerCase();
+           if(i===2 || i===3 || i===4 || i===5) {
+             diagnosticsIndicateIssues = diagnosticsIndicateIssues || low.includes('corrupt') || low.includes('repairable') || low.includes('integrity violation');
+           }
          }
        }catch(e){ok=false;err=String(e);out=err;code=1;}
-       found+=foundHere;fixed+=fixedHere;
-       setStep(i,{status:ok?'completed':'failed',logOutput:out||err,issuesFound:foundHere,issuesFixed:fixedHere});
+       setStep(i,{status:ok?'completed':'failed',logOutput:out||err});
        if(!ok) throw new Error('Step '+(i+1)+' failed: '+err);
      }
-     const remaining=Math.max(0,found-fixed);
+     const issueSummary=diagnosticsIndicateIssues?'Issues were indicated by Windows output; exact counts are not determined.':'No issue count was determined from the available output.';
      const sfc=(results['sfc /scannow']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
      const dism=(results['DISM /Online /Cleanup-Image /RestoreHealth']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
      const disk=(results['chkdsk C: /scan']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
      const net=(results['ipconfig /flushdns']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
-     const rep:RepairReportData={computerName:'Windows host',windowsVersion:systemInfo.osVersion,buildNumber:systemInfo.buildNumber,architecture:systemInfo.architecture,isAdmin:systemInfo.isAdmin,sfcStatus:sfc,dismStatus:dism,diskStatus:disk,networkStatus:net,problemsFound:found,problemsRepaired:fixed,problemsRemaining:remaining,recommendation:remaining>0?'Review the failed/remaining diagnostics and their full output.':'Review the command output; restart only if Windows reports that it is required.',timestamp:new Date().toLocaleString()};
+     const rep:RepairReportData={computerName:'Windows host',windowsVersion:systemInfo.osVersion,buildNumber:systemInfo.buildNumber,architecture:systemInfo.architecture,isAdmin:systemInfo.isAdmin,sfcStatus:sfc,dismStatus:dism,diskStatus:disk,networkStatus:net,problemsFound:diagnosticsIndicateIssues?'Indicated':'Not determined',problemsRepaired:'Not determined',problemsRemaining:'Not determined',recommendation:issueSummary+' Review the detailed command output and any failed steps.',timestamp:new Date().toLocaleString()};
      setReport(rep);await createLogEntry({operation:'Auto_Repair_Wizard',command:'AUTO REPAIR 9-STEP WIZARD',exitCode:0,output:JSON.stringify(rep,null,2),errorOutput:'',result:'COMPLETED'});
    }catch(e){setError(String(e));await createLogEntry({operation:'Auto_Repair_Wizard',command:'AUTO REPAIR 9-STEP WIZARD',exitCode:1,output:'',errorOutput:String(e),result:'FAILED'});}
    finally{setIsRunning(false);setCurrent(-1);}
