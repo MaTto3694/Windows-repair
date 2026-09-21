@@ -160,7 +160,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400">Internet Connection:</span>
-              <span className="font-semibold text-emerald-400 flex items-center gap-1">
+              <span className={`font-semibold flex items-center gap-1 ${systemInfo.internetStatus === 'Connected' ? 'text-emerald-400' : systemInfo.internetStatus === 'Limited' ? 'text-amber-400' : 'text-rose-400'}`}>
                 <Wifi className="w-3 h-3" />
                 {systemInfo.internetStatus}
               </span>
@@ -243,7 +243,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <span>Last Scan Execution: <strong className="text-slate-200">{systemInfo.lastScan}</strong></span>
         </div>
         <div className="flex items-center gap-4">
-          <span className="text-slate-500">Protection Engine: <strong className="text-emerald-400">Microsoft Defender Active</strong></span>
+          <span className="text-slate-500">Protection Engine: <strong className={systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'text-emerald-400' : 'text-amber-400'}>{systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'Microsoft Defender Active' : 'Defender status unavailable or inactive'}</strong></span>
           <button 
             onClick={() => onNavigate('logs')}
             className="text-cyan-400 hover:underline font-semibold"
