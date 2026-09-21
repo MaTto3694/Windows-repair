@@ -24,7 +24,8 @@ export const DiskCheckView: React.FC = () => {
 
     const result = await executeWhitelistedCommand('chkdsk C: /scan');
     setIsRunning(false);
-    setTerminalOutput(result.stdout || result.stderr);
+    const output = result.stdout || result.stderr;
+    setTerminalOutput(output);
 
     await createLogEntry({
       operation: 'CHKDSK_Scan',
@@ -32,7 +33,7 @@ export const DiskCheckView: React.FC = () => {
       exitCode: result.exitCode,
       output: result.stdout,
       errorOutput: result.stderr,
-      result: 'PASSED'
+      result: result.exitCode === 0 ? 'COMPLETED' : 'FAILED'
     });
   };
 
@@ -49,21 +50,31 @@ export const DiskCheckView: React.FC = () => {
     const result = await executeWhitelistedCommand('chkdsk C: /f');
     setIsRunning(false);
     
-    let output = result.stdout;
-    if (output.includes('PENDING_REBOOT') || output.includes('schedule')) {
+    let output = result.stdout || result.stderr;
+    const lower = output.toLowerCase();
+    const scheduled = result.exitCode === 0 && (lower.includes('schedule') || lower.includes('cannot lock current drive') || lower.includes('would you like to schedule'));
+    const completed = result.exitCode === 0 && !scheduled;
+
+    if (scheduled) {
       setScheduledSuccess(true);
-      output += '\n\n[SUCCESS] CHKDSK C: /f has been scheduled for the next Windows reboot.\nA file system repair check will execute automatically prior to Windows logon.';
+      output += '\n\n[CONFIRMED] Windows reported that CHKDSK scheduling is required/accepted for the next reboot.';
+    } else if (completed) {
+      setScheduledSuccess(false);
+      output += '\n\n[COMPLETED] CHKDSK /f finished without requesting a reboot.';
+    } else {
+      setScheduledSuccess(false);
+      output += '\n\n[FAILED] CHKDSK /f did not complete successfully. Review the output above.';
     }
 
     setTerminalOutput(output);
 
     await createLogEntry({
-      operation: 'CHKDSK_Fix_Schedule',
+      operation: 'CHKDSK_Fix',
       command: 'chkdsk C: /f',
       exitCode: result.exitCode,
       output,
       errorOutput: result.stderr,
-      result: 'SCHEDULED_FOR_REBOOT'
+      result: scheduled ? 'SCHEDULED_FOR_REBOOT' : completed ? 'COMPLETED' : 'FAILED'
     });
   };
 
