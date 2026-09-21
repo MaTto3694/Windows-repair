@@ -1,138 +1,87 @@
-import { SystemInfo, LogFileEntry, RepairReportData } from '../types';
+import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus } from '../types';
 
-export async function fetchSystemInfo(): Promise<SystemInfo> {
-  try {
-    const res = await fetch('/api/system/info');
-    const json = await res.json();
-    if (json.success) {
-      return json.data;
-    }
-  } catch (err) {
-    console.warn('API connection failed, fallback to client status', err);
-  }
-
-  // High-fidelity client fallback
-  return {
-    platform: 'win32',
-    isWindows: true,
-    osVersion: 'Windows 11 Pro 23H2',
-    buildNumber: '22631.3880',
-    architecture: 'x64',
-    processor: 'Intel(R) Core(TM) i7-13700K @ 3.40GHz',
-    totalRam: '32.0 GB',
-    availableRam: '18.4 GB',
-    ramUsagePercent: 42,
-    diskInfo: {
-      driveLetter: 'C:',
-      totalSpace: '953.2 GB',
-      freeSpace: '412.8 GB',
-      usagePercent: 56,
-      status: 'Healthy (NTFS)'
-    },
-    isAdmin: true,
-    internetStatus: 'Connected',
-    lastScan: new Date().toLocaleTimeString(),
-    systemHealth: 'Healthy',
-    defenderStatus: {
-      realTimeProtection: true,
-      antivirusEnabled: true,
-      signatureVersion: '1.415.820.0',
-      lastUpdate: new Date().toLocaleDateString()
-    }
-  };
+async function jsonFetch(url: string, options?: RequestInit) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
 }
 
-export async function executeWhitelistedCommand(
-  command: string,
-  customSource?: string
-): Promise<{ success: boolean; stdout: string; stderr: string; exitCode: number; error?: string }> {
+export async function fetchSystemInfo(): Promise<SystemInfo> {
+  const json = await jsonFetch('/api/system/info');
+  if (!json.success) throw new Error(json.error || 'Failed to load system info');
+  return json.data;
+}
+
+export async function executeWhitelistedCommand(command: string, customSource?: string) {
   try {
-    const res = await fetch('/api/execute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    const json = await jsonFetch('/api/execute', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ command, customSource })
     });
-    const json = await res.json();
-    if (json.success) {
-      return {
-        success: true,
-        stdout: json.stdout,
-        stderr: json.stderr,
-        exitCode: json.exitCode
-      };
-    } else {
-      return {
-        success: false,
-        stdout: '',
-        stderr: json.error || 'Command failed execution',
-        exitCode: 1,
-        error: json.error
-      };
-    }
+    return { success: true, stdout: json.stdout || '', stderr: json.stderr || '', exitCode: json.exitCode ?? 0 };
   } catch (err) {
-    return {
-      success: false,
-      stdout: '',
-      stderr: String(err),
-      exitCode: 1,
-      error: 'Network or server error during command execution'
-    };
+    return { success: false, stdout: '', stderr: String(err), exitCode: 1, error: String(err) };
   }
 }
 
 export async function fetchLogFiles(): Promise<LogFileEntry[]> {
-  try {
-    const res = await fetch('/api/logs');
-    const json = await res.json();
-    if (json.success && Array.isArray(json.logs)) {
-      return json.logs;
-    }
-  } catch (err) {
-    console.error('Failed to fetch logs from server', err);
-  }
-  return [];
+  try { const json = await jsonFetch('/api/logs'); return json.success && Array.isArray(json.logs) ? json.logs : []; }
+  catch { return []; }
 }
 
-export async function createLogEntry(payload: {
-  operation: string;
-  command: string;
-  exitCode: number;
-  output: string;
-  errorOutput: string;
-  result: string;
-}): Promise<void> {
-  try {
-    await fetch('/api/logs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    console.error('Failed to create log entry:', err);
-  }
+export async function createLogEntry(payload: { operation:string; command:string; exitCode:number; output:string; errorOutput:string; result:string; }): Promise<void> {
+  try { await jsonFetch('/api/logs', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }); }
+  catch (err) { console.error('Failed to create log entry:', err); }
 }
 
-export async function downloadReport(
-  format: 'txt' | 'json' | 'html',
-  reportData: RepairReportData
-): Promise<void> {
-  try {
-    const res = await fetch('/api/report/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format, reportData })
-    });
+export async function fetchServices(): Promise<WindowsServiceItem[]> {
+  const json = await jsonFetch('/api/services');
+  if (!json.success) throw new Error(json.error || 'Failed to load services');
+  return json.services || [];
+}
 
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Windows_Repair_Report_${new Date().toISOString().split('T')[0]}.${format}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
-  } catch (err) {
-    console.error('Failed to download report', err);
-  }
+export async function serviceAction(name: string, action: 'Start'|'Stop'|'Restart'): Promise<WindowsServiceItem> {
+  const json = await jsonFetch('/api/services/action', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name,action})
+  });
+  if (!json.success) throw new Error(json.error || 'Service action failed');
+  const services = await fetchServices();
+  const found = services.find(s => s.name === name);
+  if (!found) throw new Error('Service state could not be refreshed');
+  return found;
+}
+
+export async function fetchStartupItems(): Promise<StartupItem[]> {
+  const json = await jsonFetch('/api/startup');
+  if (!json.success) throw new Error(json.error || 'Failed to load startup items');
+  return json.items || [];
+}
+
+export async function fetchDefenderStatus(): Promise<DefenderStatus> {
+  const json = await jsonFetch('/api/security/defender');
+  if (!json.success) throw new Error(json.error || 'Failed to load Defender status');
+  return json.data;
+}
+
+export async function runDefenderQuickScan() {
+  return jsonFetch('/api/security/quick-scan', { method:'POST' });
+}
+
+export async function createRestorePoint() {
+  return jsonFetch('/api/system/restore-point', { method:'POST' });
+}
+
+export async function restartWindows() {
+  return jsonFetch('/api/system/restart', { method:'POST' });
+}
+
+export async function downloadReport(format: 'txt'|'json'|'html', reportData: RepairReportData): Promise<void> {
+  const res = await fetch('/api/report/export', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({format,reportData})
+  });
+  if (!res.ok) throw new Error('Report export failed');
+  const blob = await res.blob(), url = window.URL.createObjectURL(blob), a = document.createElement('a');
+  a.href=url; a.download='Windows_Repair_Report_'+new Date().toISOString().split('T')[0]+'.'+format;
+  document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
 }
