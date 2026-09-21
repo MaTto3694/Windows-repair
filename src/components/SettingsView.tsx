@@ -30,7 +30,7 @@ export const SettingsView: React.FC = () => {
           System Diagnostic Preferences & Safety Configuration
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Configure process execution timeouts, safety warning prompts, whitelisting enforcement, and log retention rules.
+          Configure local application preferences. Windows command execution remains enforced by the server-side safety policy.
         </p>
       </div>
 
@@ -45,7 +45,7 @@ export const SettingsView: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-bold text-slate-200">Require Confirmation Dialogs</div>
-              <div className="text-[11px] text-slate-400">Prompt for user permission before modifying services, scheduling CHKDSK, or resetting network sockets.</div>
+              <div className="text-[11px] text-slate-400">Local UI preference. Critical operations still require their own confirmation flow and administrator privileges.</div>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
@@ -69,7 +69,7 @@ export const SettingsView: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-slate-200">Maximum Command Timeout (Seconds)</div>
-              <div className="text-[11px] text-slate-400">Automatically abort long-running DISM or SFC commands if execution exceeds limit.</div>
+              <div className="text-[11px] text-slate-400">Local UI preference; the server enforces its own execution timeout.</div>
             </div>
             <input
               type="number"
@@ -90,7 +90,7 @@ export const SettingsView: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-bold text-slate-200">Automatic Log File Recording</div>
-              <div className="text-[11px] text-slate-400">Record stdout, stderr, and exit codes for every executed operation into /logs directory.</div>
+              <div className="text-[11px] text-slate-400">Server-side operation logging is always enabled. This switch is currently a local display preference.</div>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
