@@ -82,7 +82,9 @@ function waitForServer(port) {
       const request = http.get({
         hostname: "127.0.0.1",
         port,
-        path: "/api/system/info",
+        // Probe the static app shell, not /api/system/info: the latter executes
+        // WMI/PowerShell diagnostics and may fail on older Windows even when Express is up.
+        path: "/",
         headers: { Host: "127.0.0.1:" + port },
       }, (response) => {
         response.resume();
