@@ -19,6 +19,19 @@ Windows 7 and Node.js 12 are both out of support. Use the Windows 7 setup only f
 
 The production server needs only the runtime dependency listed under `dependencies`; Vite and the frontend build stack are development dependencies. The production server bundle is compiled for Node.js 12.22 syntax so a prebuilt package can run on a Windows 7 legacy runtime. The build itself still needs a modern Node.js runtime.
 
+## Cross-version network file sharing
+
+The **Network Sharing** page checks the local computer name, IPv4 addresses, gateway, Windows Firewall profile state, and the Windows services used for SMB file sharing and network discovery. On Windows 7, it uses WMI-compatible diagnostics; on Windows 10/11, it also reports the current network category where the OS exposes it.
+
+With explicit confirmation that the machine is on a trusted home/office LAN and with Administrator rights, **Enable file sharing & network discovery**:
+- Starts/configures the Windows Server and Workstation services and the discovery services if present.
+- Adds inbound firewall rules for SMB and basic discovery ports, limited to **Private and Domain** firewall profiles.
+- Does not enable SMB1, turn off Windows Firewall, enable guest logons, change password-protected sharing, or share a folder automatically.
+
+For Windows 10/11, set the connection to **Private** only when it is a trusted LAN. On Windows 7, select the appropriate Home/Work network location. Run the setup on each PC that needs to host or discover shares. Then share the intended folder in File Explorer and grant only the necessary Windows accounts access. Open a share from another PC with `\\COMPUTER-NAME\\SHARE-NAME` or `\\IP-ADDRESS\\SHARE-NAME`. Use the same trusted local network, and keep password-protected sharing enabled.
+
+The feature is intended for local network troubleshooting and has not been tested against every third-party NAS/printer or every physical Windows 7/10/11 configuration. It does not open firewall rules on Public networks; if the current Windows 10/11 profile is Public, setup refuses to proceed until it is changed to Private by the user on a trusted LAN.
+
 ## Windows desktop EXE
 
 The GitHub Actions workflow builds two Windows x64 executables on every successful main-branch build:
