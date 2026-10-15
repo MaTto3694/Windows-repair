@@ -107,9 +107,24 @@ export type NavigationTab =
   | 'services'
   | 'startup'
   | 'security'
+  | 'activation'
   | 'autorepair'
   | 'console'
   | 'logs'
   | 'builder'
   | 'settings'
   | 'about';
+
+export type ActivationState = 'activated' | 'expiring' | 'not_activated' | 'mixed' | 'unknown' | 'unavailable';
+
+export interface ActivationDetails {
+  available: boolean;
+  status: ActivationState;
+  message: string;
+  output: string;
+}
+
+export interface ActivationStatus {
+  windows: ActivationDetails;
+  office: ActivationDetails;
+}
