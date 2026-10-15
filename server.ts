@@ -424,6 +424,9 @@ app.post("/api/system/elevate", async (_req, res) => {
   if (process.platform !== "win32") return res.status(400).json({ success: false, error: "Windows only" });
   if (await isAdmin()) return res.json({ success: true, alreadyAdmin: true });
   try {
+    if (process.versions.electron && typeof (global as any).__trustKeyPrepareElevation === "function") {
+      (global as any).__trustKeyPrepareElevation();
+    }
     const executable = psQuote(process.execPath);
     const args = (process.versions.electron ? ["--relaunch-as-admin"] : process.argv.slice(1)).map(psQuote).join(",");
     const workingDirectory = psQuote(process.cwd());
@@ -432,6 +435,9 @@ app.post("/api/system/elevate", async (_req, res) => {
     res.json({ success: true, relaunching: true, message: "Administrator instance is starting." });
     setTimeout(() => process.exit(0), 500);
   } catch (e: any) {
+    if (process.versions.electron && typeof (global as any).__trustKeyRestoreSingleInstanceLock === "function") {
+      (global as any).__trustKeyRestoreSingleInstanceLock();
+    }
     res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
   }
 });
