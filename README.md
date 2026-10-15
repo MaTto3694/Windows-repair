@@ -25,6 +25,10 @@ The Activation page checks Windows activation using the built-in `slmgr.vbs /xpr
 
 The OSPP check covers supported perpetual/volume Office installations. Microsoft 365 Apps subscription activation may need to be checked from an Office application using the licensed account. The tool cannot activate a product without a valid license or entitlement.
 
+## Browser requirements for Windows 7
+
+The Windows 7 UI build uses Tailwind CSS 3 and targets Chrome 109-era browser capabilities. Use Chrome 109 or Microsoft Edge 109 or another browser with equivalent support. These are legacy, unsupported browser releases; Chrome 109 was the last Chrome version to support Windows 7, and Edge 109 was the last Edge version to support it. Do not use this legacy setup for general internet browsing or expose the repair UI outside localhost. See [Google's Chrome support timeline](https://support.google.com/chrome/a/answer/7100626?hl=en) and [Microsoft Edge lifecycle](https://learn.microsoft.com/en-us/lifecycle/products/microsoft-edge).
+
 ## Windows 7-specific behavior
 
 The backend uses WMI-compatible queries for legacy Windows PowerShell 2.0 environments and reports Windows-only actions as unavailable on non-Windows hosts. DISM online image-repair options and `chkdsk /scan` are rejected on Windows 7 because they are not supported there; use the Windows 7-compatible diagnostic options instead.
