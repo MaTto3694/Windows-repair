@@ -347,6 +347,152 @@ app.post("/api/execute",async(req,res)=>{
   catch(e:any){const code=typeof e?.code==="number"?e.code:1,err=e?.stderr||e?.message||String(e);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: "+code+"\n"+(e?.stdout||"")+"\n"+err);res.status(500).json({success:false,command,exitCode:code,stdout:e?.stdout||"",stderr:err,error:err});}
 });
 
+
+app.get("/api/network/sharing/status", async (_req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Network sharing diagnostics require a Windows host." });
+  }
+  try {
+    const ps = "\n$ErrorActionPreference='Stop'\nfunction EmitRow([object[]]$values) {\n  $parts=@()\n  foreach($value in $values) {\n    if($null -eq $value -or [string]$value -eq '') { $value='__EMPTY__' }\n    $parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))\n  }\n  [Console]::Out.WriteLine(($parts -join '|'))\n}\nfunction ReadFirewallProfile($profileName) {\n  try {\n    $key='HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\'+$profileName\n    $value=(Get-ItemProperty -Path $key -Name EnableFirewall -ErrorAction Stop).EnableFirewall\n    if($value -eq 1) { return 'On' } else { return 'Off' }\n  } catch { return 'Unknown' }\n}\n$os=Get-WmiObject -Class Win32_OperatingSystem\n$ips=@()\n$gateways=@()\n$configs=Get-WmiObject -Class Win32_NetworkAdapterConfiguration -Filter \"IPEnabled=True\"\nforeach($config in $configs) {\n  foreach($ip in @($config.IPAddress)) {\n    if($ip -match '^\\d{1,3}(\\.\\d{1,3}){3};
+    const rows = decodePowerShellRows((await runPowerShell(ps)).stdout, 10);
+    const meta = rows.find(row => row[0] === "META");
+    if (!meta) throw new Error("Windows returned incomplete network-sharing information.");
+    const services = rows.filter(row => row[0] === "SERVICE").map(row => ({
+      name: row[1],
+      displayName: row[4] || row[1],
+      status: row[2] === "Running" ? "Running" : row[2] === "NotInstalled" ? "NotInstalled" : "Stopped",
+      startupType: row[3] === "Auto" ? "Automatic" : row[3] === "Disabled" ? "Disabled" : row[3] === "Manual" ? "Manual" : "Unknown"
+    }));
+    res.json({
+      success: true,
+      data: {
+        available: true,
+        computerName: meta[1] || "",
+        windowsVersion: meta[2] || "",
+        architecture: meta[3] || "",
+        isAdmin: await isAdmin(),
+        ipv4Addresses: (meta[4] || "").split(/,\s*/).filter(Boolean),
+        gateways: (meta[5] || "").split(/,\s*/).filter(Boolean),
+        firewallProfiles: { domain: meta[6] || "Unknown", private: meta[7] || "Unknown", public: meta[8] || "Unknown" },
+        networkCategory: meta[9] || "Unknown",
+        services
+      }
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.post("/api/network/sharing/enable", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, message: "Network sharing setup requires a Windows host.", results: [] });
+  }
+  if (req.body?.confirmedTrustedNetwork !== true) {
+    return res.status(400).json({ success: false, message: "Confirm that this is a trusted home or office LAN first.", results: [] });
+  }
+  if (!(await isAdmin())) {
+    return res.status(403).json({ success: false, message: "Administrator privileges are required. Restart the app as Administrator and try again.", results: [] });
+  }
+  try {
+    const profileCheck = await runPowerShell("$category='Unavailable';if(Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue){$p=Get-NetConnectionProfile|Where-Object{$_.IPv4Connectivity -ne 'Disconnected'}|Select-Object -First 1;if($p){$category=[string]$p.NetworkCategory}};[Console]::Out.WriteLine($category)", 30000);
+    const currentCategory = profileCheck.stdout.trim();
+    if (currentCategory.toLowerCase() === "public") {
+      return res.status(400).json({
+        success: false,
+        message: "The active network is marked Public. Switch it to Private only if it is a trusted LAN, then retry. No sharing rules were changed.",
+        results: []
+      });
+    }
+    const ps = "\n$ErrorActionPreference='Continue'\nfunction EmitRow([object[]]$values) {\n  $parts=@()\n  foreach($value in $values) {\n    if($null -eq $value -or [string]$value -eq '') { $value='__EMPTY__' }\n    $parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))\n  }\n  [Console]::Out.WriteLine(($parts -join '|'))\n}\nfunction EnsureService($name,$startup) {\n  try {\n    $service=Get-WmiObject -Class Win32_Service -Filter (\"Name='\"+$name+\"'\")\n    if(!$service) { EmitRow @('SERVICE',$name,'SKIPPED','Service is not installed on this Windows edition.'); return }\n    if($service.StartMode -eq 'Disabled' -or ($startup -eq 'Automatic' -and $service.StartMode -ne 'Auto') -or ($startup -eq 'Manual' -and $service.StartMode -ne 'Manual')) {\n      Set-Service -Name $name -StartupType $startup -ErrorAction Stop\n    }\n    if((Get-Service -Name $name -ErrorAction Stop).Status -ne 'Running') {\n      Start-Service -Name $name -ErrorAction Stop\n    }\n    $state=[string](Get-Service -Name $name -ErrorAction Stop).Status\n    EmitRow @('SERVICE',$name,$state,('Startup configured as '+$startup))\n  } catch {\n    EmitRow @('SERVICE',$name,'ERROR',$_.Exception.Message)\n  }\n}\nEnsureService 'LanmanServer' 'Automatic'\nEnsureService 'LanmanWorkstation' 'Automatic'\nEnsureService 'FDResPub' 'Automatic'\nEnsureService 'fdPHost' 'Manual'\nEnsureService 'SSDPSRV' 'Manual'\n$rules=@(\n  @('Trust Key Share SMB TCP 445','TCP','445'),\n  @('Trust Key Share NetBIOS TCP 139','TCP','139'),\n  @('Trust Key Share NetBIOS UDP 137','UDP','137'),\n  @('Trust Key Share NetBIOS UDP 138','UDP','138'),\n  @('Trust Key Discovery WS UDP 3702','UDP','3702'),\n  @('Trust Key Discovery WSD TCP 5357','TCP','5357'),\n  @('Trust Key Discovery WSD TCP 5358','TCP','5358'),\n  @('Trust Key Discovery SSDP UDP 1900','UDP','1900')\n)\nforeach($rule in $rules) {\n  $ruleName=[string]$rule[0]\n  try {\n    & netsh.exe advfirewall firewall delete rule ('name='+$ruleName) 2>$null | Out-Null\n    & netsh.exe advfirewall firewall add rule ('name='+$ruleName) 'dir=in' 'action=allow' ('protocol='+$rule[1]) ('localport='+$rule[2]) 'profile=private,domain' 'enable=yes' | Out-Null\n    $code=$LASTEXITCODE\n    if($code -ne 0) { throw ('netsh exited with code '+$code) }\n    EmitRow @('RULE',$ruleName,'OK','Inbound rule enabled for Private and Domain profiles only.')\n  } catch {\n    EmitRow @('RULE',$ruleName,'ERROR',$_.Exception.Message)\n  }\n}\n";
+    const rows = decodePowerShellRows((await runPowerShell(ps, 180000)).stdout, 4);
+    const results = rows.map(row => ({ type: row[0], name: row[1], status: row[2], details: row[3] }));
+    const failures = results.filter(result => result.status === "ERROR");
+    res.json({
+      success: failures.length === 0,
+      message: failures.length === 0
+        ? "Network sharing services and private/domain firewall rules were applied. Restart the PC if a service reports that a restart is required."
+        : "Sharing setup completed with some errors. Review the failed items below; SMB1 and guest access were not enabled.",
+      results
+    });
+  } catch (e: any) {
+    res.status(500).json({
+      success: false,
+      message: "Could not configure network sharing.",
+      results: [{ type: "SYSTEM", name: "PowerShell", status: "ERROR", details: e?.stderr || e?.message || String(e) }]
+    });
+  }
+});
+
+ -and $ip -notlike '169.254.*' -and $ip -ne '127.0.0.1') { $ips += $ip }\n  }\n  foreach($gateway in @($config.DefaultIPGateway)) { if($gateway) { $gateways += $gateway } }\n}\n$category='Unavailable on this Windows version'\nif(Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue) {\n  try {\n    $profile=Get-NetConnectionProfile | Where-Object {$_.IPv4Connectivity -ne 'Disconnected'} | Select-Object -First 1\n    if($profile) { $category=[string]$profile.NetworkCategory }\n  } catch {}\n}\nEmitRow @('META',$env:COMPUTERNAME,$os.Caption,$os.OSArchitecture,($ips -join ', '),($gateways -join ', '),(ReadFirewallProfile 'DomainProfile'),(ReadFirewallProfile 'StandardProfile'),(ReadFirewallProfile 'PublicProfile'),$category)\n$names=@('LanmanServer','LanmanWorkstation','FDResPub','fdPHost','SSDPSRV')\nforeach($name in $names) {\n  $service=Get-WmiObject -Class Win32_Service -Filter (\"Name='\"+$name+\"'\")\n  if($service) {\n    EmitRow @('SERVICE',$service.Name,$service.State,$service.StartMode,$service.DisplayName,'','','','','')\n  } else {\n    EmitRow @('SERVICE',$name,'NotInstalled','Unknown',$name,'','','','','')\n  }\n}\n";
+    const rows = decodePowerShellRows((await runPowerShell(ps)).stdout, 10);
+    const meta = rows.find(row => row[0] === "META");
+    if (!meta) throw new Error("Windows returned incomplete network-sharing information.");
+    const services = rows.filter(row => row[0] === "SERVICE").map(row => ({
+      name: row[1],
+      displayName: row[4] || row[1],
+      status: row[2] === "Running" ? "Running" : row[2] === "NotInstalled" ? "NotInstalled" : "Stopped",
+      startupType: row[3] === "Auto" ? "Automatic" : row[3] === "Disabled" ? "Disabled" : row[3] === "Manual" ? "Manual" : "Unknown"
+    }));
+    res.json({
+      success: true,
+      data: {
+        available: true,
+        computerName: meta[1] || "",
+        windowsVersion: meta[2] || "",
+        architecture: meta[3] || "",
+        isAdmin: await isAdmin(),
+        ipv4Addresses: (meta[4] || "").split(/,\s*/).filter(Boolean),
+        gateways: (meta[5] || "").split(/,\s*/).filter(Boolean),
+        firewallProfiles: { domain: meta[6] || "Unknown", private: meta[7] || "Unknown", public: meta[8] || "Unknown" },
+        networkCategory: meta[9] || "Unknown",
+        services
+      }
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.post("/api/network/sharing/enable", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, message: "Network sharing setup requires a Windows host.", results: [] });
+  }
+  if (req.body?.confirmedTrustedNetwork !== true) {
+    return res.status(400).json({ success: false, message: "Confirm that this is a trusted home or office LAN first.", results: [] });
+  }
+  if (!(await isAdmin())) {
+    return res.status(403).json({ success: false, message: "Administrator privileges are required. Restart the app as Administrator and try again.", results: [] });
+  }
+  try {
+    const profileCheck = await runPowerShell("$category='Unavailable';if(Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue){$p=Get-NetConnectionProfile|Where-Object{$_.IPv4Connectivity -ne 'Disconnected'}|Select-Object -First 1;if($p){$category=[string]$p.NetworkCategory}};[Console]::Out.WriteLine($category)", 30000);
+    const currentCategory = profileCheck.stdout.trim();
+    if (currentCategory.toLowerCase() === "public") {
+      return res.status(400).json({
+        success: false,
+        message: "The active network is marked Public. Switch it to Private only if it is a trusted LAN, then retry. No sharing rules were changed.",
+        results: []
+      });
+    }
+    const ps = __ACTION_PS__;
+    const rows = decodePowerShellRows((await runPowerShell(ps, 180000)).stdout, 4);
+    const results = rows.map(row => ({ type: row[0], name: row[1], status: row[2], details: row[3] }));
+    const failures = results.filter(result => result.status === "ERROR");
+    res.json({
+      success: failures.length === 0,
+      message: failures.length === 0
+        ? "Network sharing services and private/domain firewall rules were applied. Restart the PC if a service reports that a restart is required."
+        : "Sharing setup completed with some errors. Review the failed items below; SMB1 and guest access were not enabled.",
+      results
+    });
+  } catch (e: any) {
+    res.status(500).json({
+      success: false,
+      message: "Could not configure network sharing.",
+      results: [{ type: "SYSTEM", name: "PowerShell", status: "ERROR", details: e?.stderr || e?.message || String(e) }]
+    });
+  }
+});
+
 app.get("/api/services", async (_req, res) => {
   if (process.platform !== "win32") return res.status(501).json({ success: false, error: "Windows service information requires a Windows host." });
   try {
