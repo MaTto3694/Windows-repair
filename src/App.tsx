@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavigationTab, SystemInfo } from './types';
 import { fetchSystemInfo, fetchLogFiles, elevateToAdministrator } from './services/api';
 import { Navbar } from './components/Navbar';
-import { Sidebar } from './components/Sidebar';
+import { TopNavigation } from './components/TopNavigation';
 import { AdminModal } from './components/AdminModal';
 import { DashboardView } from './components/DashboardView';
 import { SystemScanView } from './components/SystemScanView';
@@ -72,17 +72,15 @@ export default function App() {
         isScanning={systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing'}
       />
 
-      {/* Main Body Layout */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Sidebar */}
-        <Sidebar
+      {/* Grouped top navigation keeps every tool available without a permanent sidebar. */}
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        <TopNavigation
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           logsCount={logsCount}
         />
 
-        {/* View Content Canvas */}
-        <main className="flex-1 overflow-y-auto bg-slate-950 text-slate-100 p-2 sm:p-4">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-slate-950 text-slate-100 p-2 sm:p-4">
           {activeTab === 'dashboard' && (
             <DashboardView
               systemInfo={systemInfo}
