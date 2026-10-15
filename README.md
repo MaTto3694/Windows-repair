@@ -12,7 +12,7 @@ Windows 7 and Node.js 12 are both out of support. Use the Windows 7 setup only f
 ## Build on Windows 10/11
 
 1. Install a current Node.js version meeting Vite 8's requirement (20.19+).
-2. Run `npm ci`.
+2. Run `npm install --include=optional`.
 3. Run `npm run lint`.
 4. Run `npm run build`.
 5. Run `npm start` to serve the prebuilt UI at `http://127.0.0.1:3000`.
