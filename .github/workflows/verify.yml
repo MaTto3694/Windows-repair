@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: npm install --include=optional
       - name: Install Windows Vite native binding for build
-        run: npm install --no-save --include=optional @rolldown/binding-win32-x64-msvc@1.2.14
+        run: npm install --no-save --include=optional @rolldown/binding-win32-x64-msvc@1.2.14 lightningcss-win32-x64-msvc@1.33.0
       - name: TypeScript check
         run: npm run lint
       - name: Build production bundle
