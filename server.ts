@@ -116,7 +116,7 @@ type ActivationDetails = { available: boolean; status: ActivationState; message:
 
 function classifyWindowsActivation(output: string): ActivationState {
   const text = output.toLowerCase();
-  if (/activation will expire|will expire on|expires on/.test(text)) return "expiring";
+  if (/activation will expire|will expire on|expires on|activated until/.test(text)) return "expiring";
   if (/permanently activated|license status:\s*licensed/.test(text)) return "activated";
   if (/not activated|not licensed|unlicensed|notification|grace period expired|license status:\s*(notification|unlicensed)/.test(text)) return "not_activated";
   return "unknown";
