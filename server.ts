@@ -75,7 +75,10 @@ async function runFile(exe: string, args: string[], timeout = 600000) {
   return execFileAsync(exe, args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 });
 }
 async function runPowerShell(script: string, timeout = 60000) {
-  return runFile("powershell.exe", ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script], timeout);
+  // EncodedCommand avoids Windows command-line quoting problems with multiline PowerShell,
+  // apostrophes, Unicode and long scripts. PowerShell expects UTF-16LE before Base64.
+  const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
+  return runFile("powershell.exe", ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",encodedCommand], timeout);
 }
 async function isAdmin() {
   if (process.platform !== "win32") return false;
