@@ -127,7 +127,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
                 onClick={() => onSelectTab(group.defaultTab)}
                 aria-current={isActive ? 'page' : undefined}
                 className={[
-                  'relative inline-flex min-h-12 items-center gap-2 border-b-2 px-3 sm:px-4 text-xs font-semibold transition-colors',
+                  'relative inline-flex min-h-12 items-center gap-2 border-b-2 px-3 sm:px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500',
                   isActive
                     ? 'border-blue-500 text-blue-300'
                     : 'border-transparent text-slate-400 hover:border-slate-600 hover:text-slate-100',
@@ -147,8 +147,8 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
       </div>
 
       {activeGroup.items.length > 1 && (
-        <div className="border-t border-slate-800/80 bg-slate-950/70">
-          <div className="mx-auto flex min-w-max items-center gap-1 overflow-x-auto px-3 py-2 sm:px-6">
+        <div className="overflow-x-auto border-t border-slate-800/80 bg-slate-950/70">
+          <div className="mx-auto flex w-max min-w-full items-center gap-1 px-3 py-2 sm:px-6">
             {activeGroup.items.map(item => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -159,7 +159,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
                   className={[
-                    'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors',
+                    'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
                     isActive
                       ? 'bg-blue-500/15 text-blue-300 ring-1 ring-inset ring-blue-500/30'
                       : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100',
