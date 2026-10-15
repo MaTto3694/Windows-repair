@@ -4,7 +4,6 @@ import fs from "fs";
 import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { createServer as createViteServer } from "vite";
 
 const execFileAsync = promisify(execFile);
 const app = express();
@@ -332,42 +331,104 @@ app.post("/api/execute",async(req,res)=>{
   }
 
   if (!spec) return res.status(403).json({ success: false, error: "Command is not in the strict whitelist." });
+  if (os.release().startsWith("6.1") && key.startsWith("dism /online /cleanup-image")) {
+    return res.status(400).json({ success: false, error: "These DISM online image-repair options are not supported on Windows 7. Use SFC or a Windows 7-compatible repair source." });
+  }
+  if (os.release().startsWith("6.1") && key === "chkdsk c: /scan") {
+    return res.status(400).json({ success: false, error: "CHKDSK /scan is not available on Windows 7. Use a supported CHKDSK option instead." });
+  }
   if(spec.admin && !(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
   try{const r=await runFile(spec.exe,args,1800000);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: 0\n"+r.stdout+"\n"+r.stderr);res.json({success:true,command,exitCode:0,stdout:r.stdout,stderr:r.stderr,timestamp:new Date().toISOString(),status:"SUCCESS"});}
   catch(e:any){const code=typeof e?.code==="number"?e.code:1,err=e?.stderr||e?.message||String(e);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: "+code+"\n"+(e?.stdout||"")+"\n"+err);res.status(500).json({success:false,command,exitCode:code,stdout:e?.stdout||"",stderr:err,error:err});}
 });
 
-app.get("/api/services",async(_req,res)=>{
-  if(process.platform!=="win32")return res.status(501).json({success:false,error:"Windows service information requires a Windows host."});
-  try{const names=Array.from(SERVICE_ALLOWLIST).map(n=>"'"+n+"'").join(",");const ps="$a=@("+names+");Get-CimInstance Win32_Service|Where-Object{$a -contains $_.Name}|Select-Object Name,DisplayName,State,StartMode,Description|ConvertTo-Json -Compress";const raw=parseJson((await runPowerShell(ps)).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,services:rows.map((s:any)=>({id:s.Name,name:s.Name,displayName:s.DisplayName||s.Name,status:s.State==="Running"?"Running":"Stopped",startupType:s.StartMode==="Auto"?"Automatic":s.StartMode==="Disabled"?"Disabled":"Manual",description:s.Description||"",isCritical:["RpcSs","WinDefend","Dhcp","Dnscache"].includes(s.Name)}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
+app.get("/api/services", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, error: "Windows service information requires a Windows host." });
+  try {
+    const names = Array.from(SERVICE_ALLOWLIST).map(n => "'" + n + "'").join(",");
+    const ps = "$names=@(" + names + ");$items=Get-WmiObject -Class Win32_Service|Where-Object{$names -contains $_.Name}|Select-Object Name,DisplayName,State,StartMode,Description;foreach($s in $items){$values=@($s.Name,$s.DisplayName,$s.State,$s.StartMode,$s.Description);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(($parts -join '|'))}";
+    const rows = decodePowerShellRows((await runPowerShell(ps)).stdout, 5);
+    res.json({ success: true, services: rows.map(s => ({
+      id: s[0], name: s[0], displayName: s[1] || s[0],
+      status: s[2] === "Running" ? "Running" : "Stopped",
+      startupType: s[3] === "Auto" ? "Automatic" : s[3] === "Disabled" ? "Disabled" : "Manual",
+      description: s[4] || "", isCritical: ["RpcSs", "WinDefend", "Dhcp", "Dnscache"].includes(s[0])
+    })) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: String(e) });
+  }
 });
+
 app.post("/api/services/action",async(req,res)=>{
   const name=String(req.body?.name||""),action=String(req.body?.action||"");if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
   try{const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";await runPowerShell(ps,120000);const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
 });
 
-app.get("/api/startup",async(_req,res)=>{
-  if(process.platform!=="win32")return res.status(501).json({success:false,error:"Windows startup information requires a Windows host."});
-  try{const raw=parseJson((await runPowerShell("Get-CimInstance Win32_StartupCommand|Select-Object Name,Command,Location,User|ConvertTo-Json -Compress")).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,items:rows.map((x:any,i:number)=>({id:i+"-"+String(x.Name||"startup"),name:x.Name||"Unnamed",publisher:x.User||"System",command:x.Command||"",location:x.Location||"",status:"Enabled",impact:"Not measured"}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
-});
-app.get("/api/security/defender",async(_req,res)=>{
-  if(process.platform!=="win32")return res.status(400).json({success:false,error:"Windows only"});
-  try{const d:any=parseJson((await runPowerShell("Get-MpComputerStatus|Select-Object RealTimeProtectionEnabled,AntivirusEnabled,AMProductVersion,AntivirusSignatureLastUpdated,QuickScanAge|ConvertTo-Json -Compress")).stdout);res.json({success:true,data:{realTimeProtection:Boolean(d.RealTimeProtectionEnabled),antivirusEnabled:Boolean(d.AntivirusEnabled),signatureVersion:d.AMProductVersion||"Unavailable",lastUpdate:d.AntivirusSignatureLastUpdated||"Unavailable",lastScanResult:d.QuickScanAge===0?"Recent":"Not recently scanned"}});}catch(e){res.status(500).json({success:false,error:String(e)});}
-});
-app.post("/api/security/quick-scan",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});try{const exe=path.join(process.env.ProgramFiles||"C:\\Program Files","Windows Defender","MpCmdRun.exe");const r=await runFile(exe,["-Scan","-ScanType","1"],1800000);res.json({success:true,stdout:r.stdout,stderr:r.stderr,exitCode:0});}catch(e:any){res.status(500).json({success:false,stdout:e?.stdout||"",stderr:e?.stderr||e?.message||String(e),exitCode:typeof e?.code==="number"?e.code:1});}});
-app.post("/api/system/restore-point",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});try{const r=await runPowerShell('Checkpoint-Computer -Description "Pre_Repair_Tool_Restore" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop',120000);res.json({success:true,stdout:r.stdout,stderr:r.stderr});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}});
-app.post("/api/system/elevate",async(_req,res)=>{
-  if(process.platform!=="win32") return res.status(400).json({success:false,error:"Windows only"});
-  if(await isAdmin()) return res.json({success:true,alreadyAdmin:true});
+app.get("/api/startup", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, error: "Windows startup information requires a Windows host." });
   try {
-    const executable = process.execPath;
-    const args = process.argv.slice(1);
-    const encoded = Buffer.from(JSON.stringify({executable,args,cwd:process.cwd()}),"utf8").toString("base64");
-    const script = "$j=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "'))|ConvertFrom-Json; Start-Process -FilePath $j.executable -ArgumentList $j.args -WorkingDirectory $j.cwd -Verb RunAs";
-    await runPowerShell(script,30000);
-    res.json({success:true,relaunching:true,message:"Administrator instance is starting."});
-    setTimeout(()=>process.exit(0),500);
-  } catch(e:any) { res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)}); }
+    const ps = "$items=Get-WmiObject -Class Win32_StartupCommand|Select-Object Name,Command,Location,User;foreach($x in $items){$values=@($x.Name,$x.Command,$x.Location,$x.User);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(($parts -join '|'))}";
+    const rows = decodePowerShellRows((await runPowerShell(ps)).stdout, 4);
+    res.json({ success: true, items: rows.map((x, i) => ({
+      id: i + "-" + String(x[0] || "startup"), name: x[0] || "Unnamed",
+      publisher: x[3] || "System", command: x[1] || "", location: x[2] || "",
+      status: "Enabled", impact: "Not measured"
+    })) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: String(e) });
+  }
+});
+
+app.get("/api/security/defender", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, error: "Windows Defender status requires a Windows host." });
+  try {
+    const ps = "$m=$null;if(Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue){$m=Get-MpComputerStatus -ErrorAction SilentlyContinue};$rt=$false;$av=$false;$sig='Unavailable';$updated='Unavailable';$age='Unavailable';if($m){$rt=$m.RealTimeProtectionEnabled;$av=$m.AntivirusEnabled;if($m.AMProductVersion){$sig=$m.AMProductVersion};if($m.AntivirusSignatureLastUpdated){$updated=$m.AntivirusSignatureLastUpdated.ToString('o')};if($m.QuickScanAge -ne $null){$age=$m.QuickScanAge}};$values=@($rt,$av,$sig,$updated,$age);foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};[Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value)))}";
+    const values = decodePowerShellValues((await runPowerShell(ps)).stdout, 5);
+    const age = values[4];
+    res.json({ success: true, data: {
+      realTimeProtection: values[0].toLowerCase() === "true",
+      antivirusEnabled: values[1].toLowerCase() === "true",
+      signatureVersion: values[2] || "Unavailable",
+      lastUpdate: values[3] || "Unavailable",
+      lastScanResult: age === "0" ? "Recent" : age === "Unavailable" ? "Unavailable" : "Not recently scanned"
+    } });
+  } catch (e) {
+    res.status(500).json({ success: false, error: String(e) });
+  }
+});
+
+app.post("/api/security/quick-scan",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});try{const exe=path.join(process.env.ProgramFiles||"C:\\Program Files","Windows Defender","MpCmdRun.exe");const r=await runFile(exe,["-Scan","-ScanType","1"],1800000);res.json({success:true,stdout:r.stdout,stderr:r.stderr,exitCode:0});}catch(e:any){res.status(500).json({success:false,stdout:e?.stdout||"",stderr:e?.stderr||e?.message||String(e),exitCode:typeof e?.code==="number"?e.code:1});}});
+app.post("/api/system/restore-point", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, error: "Creating a Windows restore point requires a Windows host." });
+  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
+  try {
+    let result;
+    if (os.release().startsWith("6.1")) {
+      const ps = '$r=Invoke-WmiMethod -Namespace "root\\default" -Class SystemRestore -Name CreateRestorePoint -ArgumentList "Pre_Repair_Tool_Restore",12,100 -ErrorAction Stop;if($r.ReturnValue -ne 0){throw ("System Restore returned error "+$r.ReturnValue)};Write-Output "Restore point created."';
+      result = await runPowerShell(ps, 120000);
+    } else {
+      result = await runPowerShell('Checkpoint-Computer -Description "Pre_Repair_Tool_Restore" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop', 120000);
+    }
+    res.json({ success: true, stdout: result.stdout, stderr: result.stderr });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.post("/api/system/elevate", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(400).json({ success: false, error: "Windows only" });
+  if (await isAdmin()) return res.json({ success: true, alreadyAdmin: true });
+  try {
+    const executable = psQuote(process.execPath);
+    const args = process.argv.slice(1).map(psQuote).join(",");
+    const workingDirectory = psQuote(process.cwd());
+    const script = "$exe=" + executable + ";$a=@(" + args + ");$wd=" + workingDirectory + ";Start-Process -FilePath $exe -ArgumentList $a -WorkingDirectory $wd -Verb RunAs";
+    await runPowerShell(script, 30000);
+    res.json({ success: true, relaunching: true, message: "Administrator instance is starting." });
+    setTimeout(() => process.exit(0), 500);
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
 });
 
 app.post("/api/system/restart",async(_req,res)=>{if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});res.json({success:true,message:"Windows restart scheduled in 5 seconds."});setTimeout(()=>{void runFile("shutdown.exe",["/r","/t","5","/d","p:0:0","/c","Windows Repair Tool restart"]).catch(console.error);},100);});
@@ -378,5 +439,23 @@ app.post("/api/report/export",(req,res)=>{
   if(fmt==="html"){const esc=(v:any)=>String(v??"").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&#39;"} as any)[c]);const h="<!doctype html><html><head><meta charset='utf-8'><title>Windows Repair Report</title></head><body><h1>Windows Repair Report</h1><p>System: "+esc(d.windowsVersion)+" ("+esc(d.architecture)+")</p><p>Build: "+esc(d.buildNumber)+"</p><p>Administrator: "+(d.isAdmin?"YES":"NO")+"</p><p>SFC: "+esc(d.sfcStatus)+"</p><p>DISM: "+esc(d.dismStatus)+"</p><p>Disk: "+esc(d.diskStatus)+"</p><p>Network: "+esc(d.networkStatus)+"</p><p>Found: "+esc(d.problemsFound ?? "Not determined")+" | Repaired: "+esc(d.problemsRepaired ?? "Not determined")+" | Remaining: "+esc(d.problemsRemaining ?? "Not determined")+"</p><p>"+esc(d.recommendation)+"</p></body></html>";res.setHeader("Content-Type","text/html");res.setHeader("Content-Disposition","attachment; filename=Windows_Repair_Report_"+t+".html");return res.send(h);}
   const txt="WINDOWS REPAIR REPORT\nGenerated: "+new Date().toLocaleString()+"\nComputer: "+(d.computerName||"Unknown")+"\nWindows: "+(d.windowsVersion||"Unknown")+"\nBuild: "+(d.buildNumber||"Unknown")+"\nAdministrator: "+(d.isAdmin?"YES":"NO")+"\n\nSFC: "+(d.sfcStatus||"Unknown")+"\nDISM: "+(d.dismStatus||"Unknown")+"\nDisk: "+(d.diskStatus||"Unknown")+"\nNetwork: "+(d.networkStatus||"Unknown")+"\n\nProblems Found: "+(d.problemsFound??"Not determined")+"\nProblems Repaired: "+(d.problemsRepaired??"Not determined")+"\nProblems Remaining: "+(d.problemsRemaining??"Not determined")+"\n\nRecommendation: "+(d.recommendation||"Review command output.");res.setHeader("Content-Type","text/plain");res.setHeader("Content-Disposition","attachment; filename=Windows_Repair_Report_"+t+".txt");return res.send(txt);
 });
-async function startServer(){if(process.env.NODE_ENV!=="production"){const vite=await createViteServer({server:{middlewareMode:true},appType:"spa"});app.use(vite.middlewares);}else{const distPath=path.join(process.cwd(),"dist");app.use(express.static(distPath));app.get("*",(_req,res)=>res.sendFile(path.join(distPath,"index.html")));}app.listen(PORT,"127.0.0.1",()=>console.log("Windows Repair Tool server running on http://localhost:"+PORT));}
+async function startServer() {
+  const isDevelopment = process.env.npm_lifecycle_event === "dev" || process.env.NODE_ENV === "development";
+  if (isDevelopment) {
+    const { createServer } = await import("vite");
+    const vite = await createServer({ server: { middlewareMode: true }, appType: "spa" });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    if (!fs.existsSync(path.join(distPath, "index.html"))) {
+      throw new Error("Production assets were not found. Build on a supported development machine before running the production server.");
+    }
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => res.sendFile(path.join(distPath, "index.html")));
+  }
+  app.listen(PORT, "127.0.0.1", () => {
+    console.log("Windows Repair Tool server running on http://127.0.0.1:" + PORT);
+  });
+}
+
 startServer();
