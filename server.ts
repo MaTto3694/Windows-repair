@@ -5,12 +5,40 @@ import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { createServer as createViteServer } from "vite";
-import { INITIAL_SERVICES, INITIAL_STARTUP_ITEMS } from "./src/data/mockData.js";
 
 const execFileAsync = promisify(execFile);
 const app = express();
 const PORT = 3000;
 app.use(express.json({ limit: "1mb" }));
+
+// The repair API is intended for the local UI only. Reject unexpected Host/Origin
+// values so a remote website cannot use DNS rebinding to invoke privileged actions.
+const allowedLocalHosts = new Set(["localhost:3000", "127.0.0.1:3000"]);
+const allowedLocalOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
+app.use("/api", (req, res, next) => {
+  const host = (req.get("host") || "").toLowerCase();
+  if (!allowedLocalHosts.has(host)) {
+    return res.status(403).json({ success: false, error: "Requests must target the local repair UI." });
+  }
+
+  const origin = req.get("origin");
+  if (origin && !allowedLocalOrigins.has(origin)) {
+    return res.status(403).json({ success: false, error: "Cross-origin API requests are not allowed." });
+  }
+
+  const referer = req.get("referer");
+  if (!origin && referer) {
+    try {
+      if (!allowedLocalOrigins.has(new URL(referer).origin)) {
+        return res.status(403).json({ success: false, error: "Cross-origin API requests are not allowed." });
+      }
+    } catch {
+      return res.status(403).json({ success: false, error: "Invalid request referrer." });
+    }
+  }
+
+  next();
+});
 
 const LOGS_DIR = path.join(process.cwd(), "logs");
 if (!fs.existsSync(LOGS_DIR)) fs.mkdirSync(LOGS_DIR, { recursive: true });
@@ -40,9 +68,6 @@ const COMMANDS: Record<string, CommandSpec> = {
 };
 
 const SERVICE_ALLOWLIST = new Set(["wuauserv","bits","WinDefend","RpcSs","msiserver","Dhcp","Dnscache","cryptsvc","spooler","eventlog"]);
-
-// In-memory services store for simulation on non-Windows environments
-let currentServices = JSON.parse(JSON.stringify(INITIAL_SERVICES));
 
 const MAX_LOG_FILE_SIZE = 2 * 1024 * 1024; // 2MB
 const MAX_LOG_FILES = 50;
@@ -90,7 +115,7 @@ async function runPowerShell(script: string, timeout = 60000) {
 }
 
 async function isAdmin() {
-  if (process.platform !== "win32") return true; // Simulated administrator on non-Windows environments
+  if (process.platform !== "win32") return false;
   try {
     const r = await runPowerShell("$p=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent();$p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)");
     return r.stdout.trim().toLowerCase() === "true";
@@ -99,183 +124,39 @@ async function isAdmin() {
 
 function parseJson(s: string) { return s.trim() ? JSON.parse(s) : null; }
 
-function getSimulatedOutput(command: string): { stdout: string; stderr: string; exitCode: number } {
-  const c = command.toLowerCase().trim();
-  if (c.includes("sfc /verifyonly")) {
-    return {
-      stdout: "Beginning system scan. This process will take some time.\n\nBeginning verification phase of system scan.\nVerification 100% complete.\n\nWindows Resource Protection did not find any integrity violations.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("sfc /scannow")) {
-    return {
-      stdout: "Beginning system scan. This process will take some time.\n\nBeginning verification phase of system scan.\nVerification 100% complete.\n\nWindows Resource Protection found corrupt files and successfully repaired them.\nDetails are included in the CBS.Log windir\\Logs\\CBS\\CBS.log.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("checkhealth")) {
-    return {
-      stdout: "Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3296\n\nNo component store corruption detected.\nThe operation completed successfully.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("scanhealth")) {
-    return {
-      stdout: "Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3296\n\n[==========================100.0%==========================]\nThe component store is repairable.\nThe operation completed successfully.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("restorehealth")) {
-    return {
-      stdout: "Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3296\n\n[==========================100.0%==========================]\nThe restore operation completed successfully.\nThe component store corruption was repaired.\nThe operation completed successfully.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("analyzecomponentstore")) {
-    return {
-      stdout: "Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3296\n\nComponent Store (WinSxS) Information:\nWindows Explorer Size of Component Store : 8.42 GB\nActual Size of Component Store : 8.12 GB\nShared with Windows : 4.56 GB\nBackups and Disabled Features : 2.10 GB\nCache and Temporary Data : 1.46 GB\nDate of Last Cleanup : 2026-03-28\nNumber of Reclaimable Packages : 3\nComponent Store Cleanup Recommended : Yes\nThe operation completed successfully.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("startcomponentcleanup")) {
-    return {
-      stdout: "Deployment Image Servicing and Management tool\nVersion: 10.0.22621.1\n\nImage Version: 10.0.22631.3296\n\n[==========================100.0%==========================]\nThe operation completed successfully.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("chkdsk c: /scan")) {
-    return {
-      stdout: "The type of the file system is NTFS.\nVolume label is OS.\n\nStage 1: Examining basic file system structure ...\n  254976 file records processed. File verification completed.\n\nStage 2: Examining file name linkage ...\n  362148 index entries processed. Index verification completed.\n\nStage 3: Examining security descriptors ...\n  Security descriptor verification completed.\n\nWindows has scanned the file system and found no problems.\nNo further action is required.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("chkdsk c: /f")) {
-    return {
-      stdout: "The type of the file system is NTFS.\nCannot lock current drive.\n\nChkdsk cannot run because the volume is in use by another\nprocess. Would you like to schedule this volume to be\nchecked the next time the system restarts? (Y/N)\n\nThis volume will be checked the next time the system restarts.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("flushdns")) {
-    return {
-      stdout: "Windows IP Configuration\n\nSuccessfully flushed the DNS Resolver Cache.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("release")) {
-    return {
-      stdout: "Windows IP Configuration\n\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . :\n   IPv4 Address. . . . . . . . . . . : 0.0.0.0\n   Subnet Mask . . . . . . . . . . . : 0.0.0.0\n   Default Gateway . . . . . . . . . : \n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("renew")) {
-    return {
-      stdout: "Windows IP Configuration\n\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . :\n   IPv4 Address. . . . . . . . . . . : 192.168.1.145\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.1.1\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("winsock reset")) {
-    return {
-      stdout: "Successfully reset the Winsock Catalog.\nYou must restart the computer in order to complete the reset.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("int ip reset")) {
-    return {
-      stdout: "Resetting Global, completed!\nResetting Interface, completed!\nResetting Unicast Address, completed!\nResetting Route, completed!\nRestart the computer to complete this action.\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("systeminfo")) {
-    return {
-      stdout: "Host Name:                 WIN-DIAG-NODE\nOS Name:                   Microsoft Windows 11 Pro\nOS Version:                10.0.22631 N/A Build 22631\nOS Manufacturer:           Microsoft Corporation\nOS Configuration:          Standalone Workstation\nSystem Type:               x64-based PC\nProcessor(s):              1 Processor(s) Installed.\n                           [01]: Intel64 Family 6 Model 183 Stepping 1 GenuineIntel ~3000 Mhz\nBIOS Version:              American Megatrends Inc. 2.10, 2024-01-15\nTotal Physical Memory:     16,280 MB\nAvailable Physical Memory: 11,450 MB\nHotfix(s):                 4 Hotfix(s) Installed.\n                           [01]: KB5034441\n                           [02]: KB5034123\n                           [03]: KB5034765\n                           [04]: KB5035853\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("driverquery")) {
-    return {
-      stdout: "Module Name  Display Name           Driver Type   Link Date\n============ ======================= ============= ======================\nACPI         ACPI Driver             Kernel        2024-01-18 04:12:00\ncdrom        CD-ROM Driver           Kernel        2023-09-22 18:30:15\nDisk         Disk Driver             Kernel        2024-02-05 11:15:20\nHTTP         HTTP Service            Kernel        2024-01-08 09:22:45\nNDIS         NDIS System Driver      Kernel        2024-02-14 16:40:10\nNTFS         NTFS File System Driver File System   2024-02-20 19:05:30\ntcpip        TCP/IP Protocol Driver  Kernel        2024-03-01 14:10:05\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("netstat")) {
-    return {
-      stdout: "Active Connections\n\n  Proto  Local Address          Foreign Address        State\n  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING\n  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING\n  TCP    0.0.0.0:3000           0.0.0.0:0              LISTENING\n  TCP    192.168.1.145:51234    20.190.159.0:443       ESTABLISHED\n  TCP    192.168.1.145:51240    142.250.185.206:443    ESTABLISHED\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("tasklist")) {
-    return {
-      stdout: "Image Name                     PID Session Name        Session#    Mem Usage\n========================= ======== ================ =========== ============\nSystem Idle Process              0 Services                   0          8 K\nSystem                           4 Services                   0        240 K\nsvchost.exe                    844 Services                   0     24,560 K\nexplorer.exe                  4120 Console                    1     98,340 K\nMsMpEng.exe                   2840 Services                   0    145,200 K\nnode.exe                      7892 Console                    1     82,100 K\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-  if (c.includes("ping")) {
-    return {
-      stdout: "Pinging target with 32 bytes of data:\nReply from target: bytes=32 time=14ms TTL=117\nReply from target: bytes=32 time=13ms TTL=117\nReply from target: bytes=32 time=15ms TTL=117\nReply from target: bytes=32 time=14ms TTL=117\n\nPing statistics:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 13ms, Maximum = 15ms, Average = 14ms\n",
-      stderr: "",
-      exitCode: 0
-    };
-  }
-
-  return {
-    stdout: "Command executed successfully.\n",
-    stderr: "",
-    exitCode: 0
-  };
-}
-
 app.get("/api/system/info", async (_req, res) => {
   if (process.platform !== "win32") {
     const totalRamGb = (os.totalmem() / 1073741824).toFixed(1);
     const freeRamGb = (os.freemem() / 1073741824).toFixed(1);
-    const ramUsage = Math.round((1 - os.freemem() / os.totalmem()) * 100);
-
     return res.json({
       success: true,
       data: {
-        platform: "win32",
-        isWindows: true,
-        osVersion: "Windows 11 Pro 23H2",
-        buildNumber: "22631.3296",
-        architecture: "x64",
-        processor: os.cpus()[0]?.model || "Intel(R) Core(TM) i9-13900K CPU @ 3.00GHz",
+        platform: process.platform,
+        isWindows: false,
+        osVersion: os.type() + " " + os.release(),
+        buildNumber: "",
+        architecture: process.arch,
+        processor: os.cpus()[0]?.model || "Unknown",
         totalRam: totalRamGb + " GB",
         availableRam: freeRamGb + " GB",
-        ramUsagePercent: ramUsage,
+        ramUsagePercent: Math.round((1 - os.freemem() / os.totalmem()) * 100),
         diskInfo: {
-          driveLetter: "C:",
-          totalSpace: "476.2 GB",
-          freeSpace: "284.5 GB",
-          usagePercent: 40,
-          status: "Healthy"
+          driveLetter: "Unavailable",
+          totalSpace: "Unavailable",
+          freeSpace: "Unavailable",
+          usagePercent: 0,
+          status: "Unavailable"
         },
-        isAdmin: true,
-        internetStatus: "Connected",
+        isAdmin: false,
+        internetStatus: "Offline",
         lastScan: new Date().toISOString(),
-        systemHealth: "Healthy",
+        systemHealth: "Warning",
         defenderStatus: {
-          realTimeProtection: true,
-          antivirusEnabled: true,
-          signatureVersion: "1.405.620.0",
-          lastUpdate: new Date(Date.now() - 3600000).toISOString()
+          realTimeProtection: false,
+          antivirusEnabled: false,
+          signatureVersion: "Unavailable",
+          lastUpdate: "Unavailable",
+          lastScanResult: "Unavailable on this platform"
         }
       }
     });
@@ -404,17 +285,7 @@ app.post("/api/execute", async (req, res) => {
   }
 
   if (process.platform !== "win32") {
-    const sim = getSimulatedOutput(command);
-    writeLogFile(new Date().toISOString().slice(0, 10) + "_cmd_execution.log", "COMMAND: " + command + "\nEXIT: " + sim.exitCode + "\n" + sim.stdout + "\n" + sim.stderr);
-    return res.json({
-      success: sim.exitCode === 0,
-      command,
-      exitCode: sim.exitCode,
-      stdout: sim.stdout,
-      stderr: sim.stderr,
-      timestamp: new Date().toISOString(),
-      status: sim.exitCode === 0 ? "SUCCESS" : "ERROR"
-    });
+    return res.status(501).json({ success: false, error: "Windows repair commands require a Windows host." });
   }
 
   try {
@@ -446,7 +317,7 @@ app.post("/api/execute", async (req, res) => {
 
 app.get("/api/services", async (_req, res) => {
   if (process.platform !== "win32") {
-    return res.json({ success: true, services: currentServices });
+    return res.status(501).json({ success: false, error: "Windows service information requires a Windows host." });
   }
 
   try {
@@ -484,16 +355,7 @@ app.post("/api/services/action", async (req, res) => {
   }
 
   if (process.platform !== "win32") {
-    const s = currentServices.find((item: any) => item.name === name || item.id === name);
-    if (s) {
-      s.status = action === "Stop" ? "Stopped" : "Running";
-    }
-    return res.json({
-      success: true,
-      name,
-      action,
-      status: action === "Stop" ? "Stopped" : "Running"
-    });
+    return res.status(501).json({ success: false, error: "Windows service actions require a Windows host." });
   }
 
   try {
@@ -508,7 +370,7 @@ app.post("/api/services/action", async (req, res) => {
 
 app.get("/api/startup", async (_req, res) => {
   if (process.platform !== "win32") {
-    return res.json({ success: true, items: INITIAL_STARTUP_ITEMS });
+    return res.status(501).json({ success: false, error: "Windows startup information requires a Windows host." });
   }
 
   try {
@@ -533,16 +395,7 @@ app.get("/api/startup", async (_req, res) => {
 
 app.get("/api/security/defender", async (_req, res) => {
   if (process.platform !== "win32") {
-    return res.json({
-      success: true,
-      data: {
-        realTimeProtection: true,
-        antivirusEnabled: true,
-        signatureVersion: "1.405.620.0",
-        lastUpdate: new Date(Date.now() - 3600000).toISOString(),
-        lastScanResult: "Recent (Protected)"
-      }
-    });
+    return res.status(501).json({ success: false, error: "Microsoft Defender status requires a Windows host." });
   }
 
   try {
@@ -563,16 +416,10 @@ app.get("/api/security/defender", async (_req, res) => {
 });
 
 app.post("/api/security/quick-scan", async (_req, res) => {
-  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
-
   if (process.platform !== "win32") {
-    return res.json({
-      success: true,
-      stdout: "-------------------------------------------------------------------------------------\nMicrosoft Defender Antivirus Quick Scan\nScanning memory and active processes...\nScanning Windows system directories...\nScan complete: 42,189 files scanned. No malware detected.\n-------------------------------------------------------------------------------------\n",
-      stderr: "",
-      exitCode: 0
-    });
+    return res.status(501).json({ success: false, error: "Microsoft Defender scanning requires a Windows host." });
   }
+  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
 
   try {
     const exe = path.join(process.env.ProgramFiles || "C:\\Program Files", "Windows Defender", "MpCmdRun.exe");
@@ -589,15 +436,10 @@ app.post("/api/security/quick-scan", async (_req, res) => {
 });
 
 app.post("/api/system/restore-point", async (_req, res) => {
-  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
-
   if (process.platform !== "win32") {
-    return res.json({
-      success: true,
-      stdout: "Checkpoint-Computer: System Restore point 'Pre_Repair_Tool_Restore' successfully created with sequence number 104.\n",
-      stderr: ""
-    });
+    return res.status(501).json({ success: false, error: "Creating a Windows restore point requires a Windows host." });
   }
+  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
 
   try {
     const r = await runPowerShell('Checkpoint-Computer -Description "Pre_Repair_Tool_Restore" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop', 120000);
@@ -609,7 +451,7 @@ app.post("/api/system/restore-point", async (_req, res) => {
 
 app.post("/api/system/elevate", async (_req, res) => {
   if (process.platform !== "win32") {
-    return res.json({ success: true, alreadyAdmin: true, message: "Administrator privileges active in environment." });
+    return res.status(501).json({ success: false, error: "Administrator elevation requires a Windows host." });
   }
 
   if (await isAdmin()) return res.json({ success: true, alreadyAdmin: true });
@@ -628,11 +470,10 @@ app.post("/api/system/elevate", async (_req, res) => {
 });
 
 app.post("/api/system/restart", async (_req, res) => {
-  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
-
   if (process.platform !== "win32") {
-    return res.json({ success: true, message: "Windows restart simulated successfully." });
+    return res.status(501).json({ success: false, error: "Restarting Windows requires a Windows host." });
   }
+  if (!(await isAdmin())) return res.status(403).json({ success: false, error: "Administrator privileges are required." });
 
   res.json({ success: true, message: "Windows restart scheduled in 5 seconds." });
   setTimeout(() => {
@@ -680,8 +521,8 @@ async function startServer() {
     app.get("*", (_req, res) => res.sendFile(path.join(distPath, "index.html")));
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log("Windows Repair Tool server running on http://0.0.0.0:" + PORT);
+  app.listen(PORT, "127.0.0.1", () => {
+    console.log("Windows Repair Tool server running on http://127.0.0.1:" + PORT);
   });
 }
 
