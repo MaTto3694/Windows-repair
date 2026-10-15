@@ -309,6 +309,54 @@ app.post("/api/activation/office/activate", async (_req, res) => {
   }
 });
 
+function readRelevantLogLines(logPath: string, pattern: RegExp, limit = 120): { available: boolean; entries: string[] } {
+  if (!fs.existsSync(logPath)) return { available: false, entries: [] };
+  let fd: number | null = null;
+  try {
+    // Read only the tail of the log so a long-running machine cannot force the UI
+    // to load a multi-gigabyte servicing log into memory.
+    fd = fs.openSync(logPath, "r");
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(size, 6 * 1024 * 1024);
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, Math.max(0, size - length));
+    const lines = buffer.toString("utf8").split(/\r?\n/);
+    const entries = lines.filter(line => pattern.test(line)).slice(-limit);
+    return { available: true, entries };
+  } catch {
+    return { available: false, entries: [] };
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
+app.get("/api/system/integrity/details", (_req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Windows servicing logs are available only on a Windows host." });
+  }
+  const cbsPath = path.win32.join(windowsRoot(), "Logs", "CBS", "CBS.log");
+  const dismPath = path.win32.join(windowsRoot(), "Logs", "DISM", "dism.log");
+  const cbs = readRelevantLogLines(
+    cbsPath,
+    /\[SR\].*(?:cannot repair member file|repairing corrupted file|repair complete|verification 100% complete|verification complete|found corrupt files|integrity violation)|cannot repair member file|failed to repair/i
+  );
+  const dism = readRelevantLogLines(
+    dismPath,
+    /0x800f081f|0x800f0906|0x800f0831|source files could not be found|restorehealth|repair failed|corrupt|corruption/i
+  );
+  const fileIssues = cbs.entries.filter(line => /cannot repair member file|repairing corrupted file|failed to repair/i.test(line));
+  res.json({
+    success: true,
+    data: {
+      cbs: { path: cbsPath, available: cbs.available, entries: cbs.entries },
+      dism: { path: dismPath, available: dism.available, entries: dism.entries },
+      fileIssues
+    }
+  });
+});
+
 app.get("/api/logs", (_req,res) => {
   try { const logs=fs.readdirSync(LOGS_DIR).filter(f=>f.endsWith(".log")).map(filename=>{const p=path.join(LOGS_DIR,filename),s=fs.statSync(p);return {filename,size:s.size,modifiedAt:s.mtime.toISOString(),content:fs.readFileSync(p,"utf8")};}).sort((a,b)=>+new Date(b.modifiedAt)-+new Date(a.modifiedAt));res.json({success:true,logs}); } catch(e){res.status(500).json({success:false,error:String(e)});}
 });
