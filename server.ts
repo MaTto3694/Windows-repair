@@ -131,7 +131,7 @@ app.post("/api/execute",async(req,res)=>{
 });
 
 app.get("/api/services",async(_req,res)=>{
-  if(process.platform!=="win32")return res.json({success:true,services:[]});
+  if(process.platform!=="win32")return res.status(501).json({success:false,error:"Windows service information requires a Windows host."});
   try{const names=Array.from(SERVICE_ALLOWLIST).map(n=>"'"+n+"'").join(",");const ps="$a=@("+names+");Get-CimInstance Win32_Service|Where-Object{$a -contains $_.Name}|Select-Object Name,DisplayName,State,StartMode,Description|ConvertTo-Json -Compress";const raw=parseJson((await runPowerShell(ps)).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,services:rows.map((s:any)=>({id:s.Name,name:s.Name,displayName:s.DisplayName||s.Name,status:s.State==="Running"?"Running":"Stopped",startupType:s.StartMode==="Auto"?"Automatic":s.StartMode==="Disabled"?"Disabled":"Manual",description:s.Description||"",isCritical:["RpcSs","WinDefend","Dhcp","Dnscache"].includes(s.Name)}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
 });
 app.post("/api/services/action",async(req,res)=>{
@@ -140,7 +140,7 @@ app.post("/api/services/action",async(req,res)=>{
 });
 
 app.get("/api/startup",async(_req,res)=>{
-  if(process.platform!=="win32")return res.json({success:true,items:[]});
+  if(process.platform!=="win32")return res.status(501).json({success:false,error:"Windows startup information requires a Windows host."});
   try{const raw=parseJson((await runPowerShell("Get-CimInstance Win32_StartupCommand|Select-Object Name,Command,Location,User|ConvertTo-Json -Compress")).stdout);const rows=Array.isArray(raw)?raw:raw?[raw]:[];res.json({success:true,items:rows.map((x:any,i:number)=>({id:i+"-"+String(x.Name||"startup"),name:x.Name||"Unnamed",publisher:x.User||"System",command:x.Command||"",location:x.Location||"",status:"Enabled",impact:"Not measured"}))});}catch(e){res.status(500).json({success:false,error:String(e)});}
 });
 app.get("/api/security/defender",async(_req,res)=>{
