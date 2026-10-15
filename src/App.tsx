@@ -18,6 +18,7 @@ import { LogsReportsView } from './components/LogsReportsView';
 import { StandalonePackageView } from './components/StandalonePackageView';
 import { SettingsView } from './components/SettingsView';
 import { AboutView } from './components/AboutView';
+import { ActivationView } from './components/ActivationView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
@@ -111,6 +112,8 @@ export default function App() {
               }}
             />
           )}
+
+          {activeTab === 'activation' && <ActivationView />}
 
           {activeTab === 'autorepair' && (
             <AutoRepairView systemInfo={systemInfo} />
