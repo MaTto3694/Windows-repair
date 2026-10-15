@@ -49,6 +49,10 @@ async function startDesktop() {
   serverPort = await findAvailablePort();
   process.env.TRUSTKEY_PORT = String(serverPort);
 
+  // Let the backend release the single-instance lock before a UAC relaunch.
+  global.__trustKeyPrepareElevation = () => app.releaseSingleInstanceLock();
+  global.__trustKeyRestoreSingleInstanceLock = () => app.requestSingleInstanceLock();
+
   // The Express backend runs locally inside the Electron main process.
   require(serverBundle);
   await waitForServer(serverPort);
