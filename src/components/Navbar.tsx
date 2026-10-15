@@ -5,9 +5,6 @@ import {
   Wrench, 
   RefreshCw,
   Zap,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
 } from 'lucide-react';
 import { SystemInfo, SystemStatusState } from '../types';
 
