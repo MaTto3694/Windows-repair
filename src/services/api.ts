@@ -1,4 +1,4 @@
-import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus } from '../types';
+import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus } from '../types';
 
 async function jsonFetch(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
@@ -88,4 +88,18 @@ export async function downloadReport(format: 'txt'|'json'|'html', reportData: Re
 
 export async function elevateToAdministrator() {
   return jsonFetch('/api/system/elevate', { method:'POST' });
+}
+
+export async function fetchActivationStatus(): Promise<ActivationStatus> {
+  const json = await jsonFetch('/api/activation/status');
+  if (!json.success) throw new Error(json.error || 'Failed to read activation status');
+  return json.data as ActivationStatus;
+}
+
+export async function activateWindows(): Promise<{ success: boolean; message: string; output: string }> {
+  return jsonFetch('/api/activation/windows/activate', { method: 'POST' });
+}
+
+export async function activateOffice(): Promise<{ success: boolean; message: string; output: string }> {
+  return jsonFetch('/api/activation/office/activate', { method: 'POST' });
 }
