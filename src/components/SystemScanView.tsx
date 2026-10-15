@@ -42,7 +42,6 @@ function hasSfcUnrepairedFiles(output: string): boolean {
 function sfcReportsClean(output: string): boolean {
   const text = normalizeOutput(output);
   return text.includes('did not find any integrity violations') ||
-    text.includes('did not find any integrity violations') ||
     text.includes('no integrity violations');
 }
 
@@ -113,7 +112,6 @@ export const SystemScanView: React.FC = () => {
         '\nMode: ' + (isWindows7 ? 'Windows 7 compatibility mode' : 'DISM component-store repair + SFC file verification')
       );
 
-      let scanOutput = '';
       let restoreOutput = '';
       let restoreExitCode = -1;
       let sfcOutput = '';
@@ -123,7 +121,7 @@ export const SystemScanView: React.FC = () => {
       if (!isWindows7) {
         setActiveStage('1/3 — فحص مخزن مكوّنات ويندوز باستخدام DISM');
         const scan = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /ScanHealth');
-        scanOutput = await record('1 — DISM COMPONENT STORE SCAN', 'DISM /Online /Cleanup-Image /ScanHealth', scan);
+        await record('1 — DISM COMPONENT STORE SCAN', 'DISM /Online /Cleanup-Image /ScanHealth', scan);
         dismStatus = scan.exitCode === 0 ? 'اكتمل فحص مخزن المكوّنات' : 'فحص DISM أبلغ عن خطأ';
 
         setActiveStage('2/3 — محاولة إصلاح المكوّنات من مصدر ويندوز الرسمي');
@@ -191,7 +189,10 @@ export const SystemScanView: React.FC = () => {
       } else if (unresolved) {
         outcome = 'unresolved';
         summary = 'ما زالت هناك ملفات أبلغ SFC أنه لم يستطع إصلاحها. لا نعتبر الإصلاح ناجحًا؛ راجع تفاصيل SFC وDISM ومصدر الإصلاح.';
-      } else if (clean && !isWindows7 && restoreExitCode === 0) {
+      } else if (clean && isWindows7) {
+        outcome = 'partial';
+        summary = 'أفاد SFC بعدم وجود مخالفات في ملفات النظام المحمية. لكن مسار فحص وإصلاح مخزن المكوّنات عبر DISM Online غير متاح لويندوز 7 في هذه الأداة، لذلك لم يتم تأكيد سلامة مخزن المكوّنات.';
+      } else if (clean && restoreExitCode === 0) {
         outcome = 'clean';
         summary = 'أفاد SFC بعدم وجود مخالفات في سلامة ملفات النظام المحمية، واكتمل أمر DISM. لم تُسجّل نتيجة تثبت وجود ملفات تحتاج إلى إصلاح.';
       } else if (repaired && !unresolved) {
