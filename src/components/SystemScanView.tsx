@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Info
 } from 'lucide-react';
-import { executeWhitelistedCommand, createLogEntry, fetchSystemInfo } from '../services/api';
+import { executeWhitelistedCommand, createLogEntry, fetchSystemInfo, fetchIntegrityLogDetails } from '../services/api';
 
 type ScanOutcome = 'clean' | 'repaired' | 'needs-source' | 'partial' | 'unresolved' | 'failed';
 
@@ -58,12 +58,18 @@ export const SystemScanView: React.FC = () => {
   const [activeStage, setActiveStage] = useState('');
   const [outputLog, setOutputLog] = useState('');
   const [scanResults, setScanResults] = useState<ScanResults | null>(null);
+  const [fileLogDetails, setFileLogDetails] = useState<{
+    cbs: { path: string; available: boolean; entries: string[] };
+    dism: { path: string; available: boolean; entries: string[] };
+    fileIssues: string[];
+  } | null>(null);
 
   const runDeepScan = async () => {
     setIsScanning(true);
     setActiveStage('قراءة معلومات ويندوز والصلاحيات');
     setOutputLog('');
     setScanResults(null);
+    setFileLogDetails(null);
 
     let transcript = '';
     const record = async (
@@ -145,6 +151,24 @@ export const SystemScanView: React.FC = () => {
         sfcExitCode = sfc.exitCode;
         dismStatus = 'إصلاح DISM عبر Windows Update غير مدعوم هنا';
         transcript += '\n\nملاحظة توافق: Windows 7 لا يدعم DISM /Online /Cleanup-Image /RestoreHealth المستخدم في الإصدارات الأحدث. لم يتم تنزيل DLLs عشوائيًا؛ أي إصلاح إضافي يتطلب مصدر صيانة مطابقًا وآمنًا لـ Windows 7.';
+        setOutputLog(transcript);
+      }
+
+      setActiveStage('قراءة تفاصيل الملفات والأخطاء من سجلات CBS.log وDISM.log');
+      try {
+        const details = await fetchIntegrityLogDetails();
+        setFileLogDetails(details);
+        const fileLogBlock = '\n\n========== FILE-LEVEL SERVICING LOG DETAILS ==========\n' +
+          'CBS LOG: ' + details.cbs.path + '\n' +
+          (details.fileIssues.length ? details.fileIssues.join('\n') : 'No matching file-repair lines were found in the recent CBS log tail.') +
+          '\nDISM LOG: ' + details.dism.path + '\n' +
+          (details.dism.entries.length ? details.dism.entries.slice(-40).join('\n') : 'No matching DISM repair/source lines were found in the recent log tail.');
+        transcript += fileLogBlock;
+        setOutputLog(transcript);
+      } catch (logError) {
+        transcript += '\n\n========== SERVICING LOG READ ==========\n' +
+          'Windows command results are available, but the CBS/DISM log details could not be read: ' +
+          String(logError);
         setOutputLog(transcript);
       }
 
@@ -308,6 +332,48 @@ export const SystemScanView: React.FC = () => {
             <div className="rounded-xl border border-slate-700/70 bg-slate-950/60 p-3">
               <span className="text-slate-400">حالة DISM / SFC</span>
               <p className="mt-1 font-semibold text-slate-100">{scanResults.dismStatus} — {scanResults.sfcStatus}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {fileLogDetails && (
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-100">
+              <FileCheck2 className="h-4 w-4 text-cyan-400" />
+              تفاصيل الملفات من سجلات ويندوز
+            </h3>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              هذه أسطر فعلية من سجلات الصيانة. قد تسجل السجلات عمليات إصلاح ناجحة أو ملفات تعذّر إصلاحها؛ وجود سطر وحده لا يعني أن المشكلة ما زالت موجودة.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
+              <p className="text-xs font-bold text-slate-200">CBS.log — ملفات النظام المحمية</p>
+              <p className="mt-1 break-all text-[10px] text-slate-500">{fileLogDetails.cbs.path}</p>
+              {fileLogDetails.fileIssues.length > 0 ? (
+                <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-5 text-amber-200">{fileLogDetails.fileIssues.slice(-50).join('\n')}</pre>
+              ) : (
+                <p className="mt-3 text-xs leading-5 text-slate-400">
+                  {fileLogDetails.cbs.available
+                    ? 'لم نعثر على سطور إصلاح أو ملفات يتعذر إصلاحها ضمن الجزء المقروء من السجل. هذا ليس عدًّا لكل ملفات ويندوز.'
+                    : 'ملف CBS.log غير متاح للقراءة على هذا الجهاز.'}
+                </p>
+              )}
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
+              <p className="text-xs font-bold text-slate-200">DISM.log — مخزن المكوّنات ومصدر الإصلاح</p>
+              <p className="mt-1 break-all text-[10px] text-slate-500">{fileLogDetails.dism.path}</p>
+              {fileLogDetails.dism.entries.length > 0 ? (
+                <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-5 text-cyan-200">{fileLogDetails.dism.entries.slice(-50).join('\n')}</pre>
+              ) : (
+                <p className="mt-3 text-xs leading-5 text-slate-400">
+                  {fileLogDetails.dism.available
+                    ? 'لم نعثر على أسطر تطابق أخطاء المصدر أو إصلاح المكوّنات ضمن الجزء المقروء من السجل.'
+                    : 'ملف DISM.log غير متاح أو هذا الإصدار لا يستخدم مسار DISM الحديث.'}
+                </p>
+              )}
             </div>
           </div>
         </div>
