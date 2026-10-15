@@ -25,6 +25,35 @@ jobs:
         run: npm run lint
       - name: Build production bundle
         run: npm run build
+      - name: Set up legacy Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: 12.22.12
+      - name: Smoke test production server on Node.js 12
+        shell: pwsh
+        run: |
+          $stdout = Join-Path $env:RUNNER_TEMP "windows-repair-server.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "windows-repair-server-error.log"
+          $node = (Get-Command node).Source
+          $proc = Start-Process -FilePath $node -ArgumentList @("dist/server.cjs") -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 20; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000" -UseBasicParsing -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              if ($proc.HasExited) { break }
+            }
+            if (-not $ready) {
+              if (Test-Path $stdout) { Get-Content $stdout }
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw "Production server did not start successfully on Node.js 12.22.12."
+            }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
       - name: Upload production package
         uses: actions/upload-artifact@v4
         with:
