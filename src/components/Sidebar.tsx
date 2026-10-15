@@ -13,7 +13,8 @@ import {
   PackageCheck, 
   Settings, 
   Info,
-  Layers
+  Layers,
+  KeyRound
 } from 'lucide-react';
 import { NavigationTab } from '../types';
 
@@ -37,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'services', label: 'Windows Services', icon: Cpu },
     { id: 'startup', label: 'Startup Programs', icon: Layers },
     { id: 'security', label: 'Defender Security', icon: ShieldCheck },
+    { id: 'activation', label: 'Windows & Office Activation', icon: KeyRound },
     { id: 'autorepair', label: '🚀 AUTO REPAIR Wizard', icon: Zap, badge: 'HOT' },
     { id: 'console', label: 'Command Console', icon: Terminal },
     { id: 'logs', label: 'Logs & Reports', icon: FileText, badge: logsCount > 0 ? `${logsCount}` : undefined },
