@@ -13,14 +13,13 @@ export async function fetchSystemInfo(): Promise<SystemInfo> {
   return json.data;
 }
 
-export async function executeWhitelistedCommand(command: string, customSource?: string) {
+export async function executeWhitelistedCommand(command: string, customSource?: string, operationId?: string) {
   try {
     const res = await fetch('/api/execute', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command, customSource })
+      body: JSON.stringify({ command, customSource, operationId })
     });
-    // Keep stdout/stderr and the real process exit code even when Windows returns a
-    // non-zero exit status (for example, DISM missing-source codes).
+    // Preserve actual process output and exit codes, including failed repair attempts.
     const json = await res.json().catch(() => ({}));
     const exitCode = typeof json.exitCode === 'number' ? json.exitCode : (res.ok ? 0 : 1);
     const errorText = json.error || json.message || ('HTTP ' + res.status);
@@ -34,6 +33,19 @@ export async function executeWhitelistedCommand(command: string, customSource?: 
   } catch (err) {
     return { success: false, stdout: '', stderr: String(err), exitCode: 1, error: String(err) };
   }
+}
+
+export async function cancelWhitelistedCommand(operationId: string): Promise<{ success: boolean; stopped: boolean; message?: string }> {
+  const json = await jsonFetch('/api/execute/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ operationId })
+  });
+  return {
+    success: Boolean(json.success),
+    stopped: Boolean(json.stopped),
+    message: typeof json.message === 'string' ? json.message : undefined
+  };
 }
 
 export interface WindowsIntegrityLogDetails {
