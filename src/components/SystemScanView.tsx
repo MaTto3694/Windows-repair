@@ -65,6 +65,7 @@ export const SystemScanView: React.FC = () => {
   } | null>(null);
 
   const runDeepScan = async () => {
+    const scanStartedAt = new Date().toISOString();
     setIsScanning(true);
     setActiveStage('قراءة معلومات ويندوز والصلاحيات');
     setOutputLog('');
@@ -156,7 +157,7 @@ export const SystemScanView: React.FC = () => {
 
       setActiveStage('قراءة تفاصيل الملفات والأخطاء من سجلات CBS.log وDISM.log');
       try {
-        const details = await fetchIntegrityLogDetails();
+        const details = await fetchIntegrityLogDetails(scanStartedAt);
         setFileLogDetails(details);
         const fileLogBlock = '\n\n========== FILE-LEVEL SERVICING LOG DETAILS ==========\n' +
           'CBS LOG: ' + details.cbs.path + '\n' +
