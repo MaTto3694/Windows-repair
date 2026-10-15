@@ -327,7 +327,12 @@ app.post("/api/execute",async(req,res)=>{
       return res.status(400).json({ success: false, error: "DISM source must be an absolute Windows path." });
     }
     if (!spec) return res.status(403).json({ success: false, error: "Command is not in the strict whitelist." });
-    args = [...spec.args, "/Source:" + source, "/LimitAccess"];
+    let normalizedSource = source;
+    if (!/^(wim|esd):/i.test(source) && /\.(wim|esd)$/i.test(source)) {
+      const sourceType = /\.esd$/i.test(source) ? "esd" : "wim";
+      normalizedSource = sourceType + ":" + source + ":1";
+    }
+    args = [...spec.args, "/Source:" + normalizedSource, "/LimitAccess"];
   }
 
   if (!spec) return res.status(403).json({ success: false, error: "Command is not in the strict whitelist." });
