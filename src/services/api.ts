@@ -1,4 +1,4 @@
-import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus } from '../types';
+import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus, NetworkSharingStatus, NetworkSharingActionResult } from '../types';
 
 async function jsonFetch(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
@@ -105,16 +105,16 @@ export async function activateOffice(): Promise<{ success: boolean; message: str
 }
 
  
-export async function fetchNetworkSharingStatus(): Promise<import('../types').NetworkSharingStatus> {
+export async function fetchNetworkSharingStatus(): Promise<NetworkSharingStatus> {
   const json = await jsonFetch('/api/network/sharing/status');
   if (!json.success) throw new Error(json.error || 'Failed to read network sharing status');
-  return json.data as import('../types').NetworkSharingStatus;
+  return json.data as NetworkSharingStatus;
 }
 
-export async function enableNetworkSharing(): Promise<import('../types').NetworkSharingActionResult> {
+export async function enableNetworkSharing(confirmedTrustedNetwork: boolean): Promise<NetworkSharingActionResult> {
   return jsonFetch('/api/network/sharing/enable', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirmedTrustedNetwork: true })
+    body: JSON.stringify({ confirmedTrustedNetwork })
   });
 }
