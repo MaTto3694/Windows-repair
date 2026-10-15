@@ -15,11 +15,22 @@ export async function fetchSystemInfo(): Promise<SystemInfo> {
 
 export async function executeWhitelistedCommand(command: string, customSource?: string) {
   try {
-    const json = await jsonFetch('/api/execute', {
+    const res = await fetch('/api/execute', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ command, customSource })
     });
-    return { success: true, stdout: json.stdout || '', stderr: json.stderr || '', exitCode: json.exitCode ?? 0 };
+    // Keep stdout/stderr and the real process exit code even when Windows returns a
+    // non-zero exit status (for example, DISM missing-source codes).
+    const json = await res.json().catch(() => ({}));
+    const exitCode = typeof json.exitCode === 'number' ? json.exitCode : (res.ok ? 0 : 1);
+    const errorText = json.error || json.message || ('HTTP ' + res.status);
+    return {
+      success: res.ok && json.success !== false && exitCode === 0,
+      stdout: json.stdout || '',
+      stderr: json.stderr || (!res.ok ? errorText : ''),
+      exitCode,
+      error: !res.ok || exitCode !== 0 ? errorText : undefined
+    };
   } catch (err) {
     return { success: false, stdout: '', stderr: String(err), exitCode: 1, error: String(err) };
   }
