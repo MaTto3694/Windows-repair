@@ -70,6 +70,30 @@ jobs:
           if-no-files-found: error
       - name: Build Windows 7 and 32-bit installer/portable EXEs
         run: npm run dist:win:legacy
+      - name: Smoke test packaged EXE startup
+        shell: pwsh
+        run: |
+          $apps = @(
+            @{ Path = "release\win-unpacked\Trust Key Windows Repair.exe"; Name = "Modern x64" },
+            @{ Path = "release\legacy\win-unpacked\Trust Key Windows Repair Legacy.exe"; Name = "Legacy x64" },
+            @{ Path = "release\legacy\win-ia32-unpacked\Trust Key Windows Repair Legacy.exe"; Name = "Legacy x86" }
+          )
+          foreach ($appInfo in $apps) {
+            if (-not (Test-Path $appInfo.Path)) { throw "$($appInfo.Name) executable is missing: $($appInfo.Path)" }
+            Write-Host "Smoke-testing $($appInfo.Name): $($appInfo.Path)"
+            $proc = Start-Process -FilePath $appInfo.Path -ArgumentList "--trustkey-smoke-test" -PassThru
+            $deadline = (Get-Date).AddSeconds(45)
+            while (-not $proc.HasExited -and (Get-Date) -lt $deadline) {
+              Start-Sleep -Milliseconds 500
+              $proc.Refresh()
+            }
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "$($appInfo.Name) timed out during startup smoke test."
+            }
+            if ($proc.ExitCode -ne 0) { throw "$($appInfo.Name) failed startup smoke test with exit code $($proc.ExitCode)." }
+            Write-Host "$($appInfo.Name) startup passed."
+          }
       - name: Upload Windows 7 and 32-bit EXE files
         uses: actions/upload-artifact@v4
         with:
