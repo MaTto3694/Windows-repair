@@ -42,8 +42,9 @@ export interface WindowsIntegrityLogDetails {
   fileIssues: string[];
 }
 
-export async function fetchIntegrityLogDetails(): Promise<WindowsIntegrityLogDetails> {
-  const json = await jsonFetch('/api/system/integrity/details');
+export async function fetchIntegrityLogDetails(since?: string): Promise<WindowsIntegrityLogDetails> {
+  const query = since ? '?since=' + encodeURIComponent(since) : '';
+  const json = await jsonFetch('/api/system/integrity/details' + query);
   if (!json.success) throw new Error(json.error || 'Failed to read Windows integrity logs');
   return json.data as WindowsIntegrityLogDetails;
 }
