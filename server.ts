@@ -309,7 +309,7 @@ app.post("/api/activation/office/activate", async (_req, res) => {
   }
 });
 
-function readRelevantLogLines(logPath: string, pattern: RegExp, limit = 120): { available: boolean; entries: string[] } {
+function readRelevantLogLines(logPath: string, pattern: RegExp, limit = 120, sinceTime?: number): { available: boolean; entries: string[] } {
   if (!fs.existsSync(logPath)) return { available: false, entries: [] };
   let fd: number | null = null;
   try {
@@ -321,7 +321,18 @@ function readRelevantLogLines(logPath: string, pattern: RegExp, limit = 120): { 
     const buffer = Buffer.alloc(length);
     fs.readSync(fd, buffer, 0, length, Math.max(0, size - length));
     const lines = buffer.toString("utf8").split(/\r?\n/);
-    const entries = lines.filter(line => pattern.test(line)).slice(-limit);
+    const entries = lines.filter(line => {
+      if (!pattern.test(line)) return false;
+      // The UI supplies the scan start time so old historical repair entries
+      // are not presented as findings from the current scan.
+      if (sinceTime !== undefined) {
+        const stamp = line.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/);
+        if (!stamp) return false;
+        const loggedAt = new Date(stamp[1].replace(" ", "T")).getTime();
+        if (Number.isFinite(loggedAt) && loggedAt < sinceTime) return false;
+      }
+      return true;
+    }).slice(-limit);
     return { available: true, entries };
   } catch {
     return { available: false, entries: [] };
@@ -332,19 +343,26 @@ function readRelevantLogLines(logPath: string, pattern: RegExp, limit = 120): { 
   }
 }
 
-app.get("/api/system/integrity/details", (_req, res) => {
+app.get("/api/system/integrity/details", (req, res) => {
   if (process.platform !== "win32") {
     return res.status(501).json({ success: false, error: "Windows servicing logs are available only on a Windows host." });
   }
   const cbsPath = path.win32.join(windowsRoot(), "Logs", "CBS", "CBS.log");
   const dismPath = path.win32.join(windowsRoot(), "Logs", "DISM", "dism.log");
+  const rawSince = typeof req.query.since === "string" ? req.query.since : "";
+  const parsedSince = rawSince ? Date.parse(rawSince) : NaN;
+  const sinceTime = Number.isFinite(parsedSince) ? parsedSince : undefined;
   const cbs = readRelevantLogLines(
     cbsPath,
-    /\[SR\].*(?:cannot repair member file|repairing corrupted file|repair complete|verification 100% complete|verification complete|found corrupt files|integrity violation)|cannot repair member file|failed to repair/i
+    /\[SR\].*(?:cannot repair member file|repairing corrupted file|repair complete|verification 100% complete|verification complete|found corrupt files|integrity violation)|cannot repair member file|failed to repair/i,
+    120,
+    sinceTime
   );
   const dism = readRelevantLogLines(
     dismPath,
-    /0x800f081f|0x800f0906|0x800f0831|source files could not be found|restorehealth|repair failed|corrupt|corruption/i
+    /0x800f081f|0x800f0906|0x800f0831|source files could not be found|restorehealth|repair failed|corrupt|corruption/i,
+    120,
+    sinceTime
   );
   const fileIssues = cbs.entries.filter(line => /cannot repair member file|repairing corrupted file|failed to repair/i.test(line));
   res.json({
