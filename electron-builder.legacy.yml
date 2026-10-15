@@ -1,0 +1,29 @@
+appId: com.trustkey.windowsrepair.legacy
+productName: Trust Key Windows Repair Legacy
+electronVersion: 22.3.27
+directories:
+  output: release/legacy
+asar: true
+files:
+  - dist/**/*
+  - electron/main.cjs
+  - package.json
+  - '!node_modules/.cache/**/*'
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - ia32
+    - target: portable
+      arch:
+        - x64
+        - ia32
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: "${productName}-${version}-Win7-Setup.${ext}"
+portable:
+  artifactName: "${productName}-${version}-${arch}-Win7-Portable.${ext}"
