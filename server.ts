@@ -8,6 +8,7 @@ import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
 const activeCancellableCommands = new Map<string, ChildProcess>();
+const cancelledOperationIds = new Set<string>();
 
 async function runCancellableFile(
   exe: string,
@@ -16,6 +17,7 @@ async function runCancellableFile(
   timeout = 1800000
 ): Promise<{ stdout: string; stderr: string }> {
   if (process.platform !== "win32") throw new Error("This operation requires a Windows server.");
+  if (cancelledOperationIds.has(operationId)) throw new Error("Operation cancelled by user.");
   if (activeCancellableCommands.has(operationId)) throw new Error("This scan already has a command running.");
 
   return new Promise((resolve, reject) => {
@@ -416,9 +418,17 @@ app.post("/api/execute/cancel", async (req, res) => {
   if (!/^[a-zA-Z0-9_-]{8,100}$/.test(operationId)) {
     return res.status(400).json({ success: false, stopped: false, error: "A valid operation ID is required." });
   }
+  // Record cancellation even in the small gap between steps or while the command
+  // endpoint is checking administrator privileges. The next command for this scan
+  // ID will then be rejected rather than accidentally starting after Stop was clicked.
+  cancelledOperationIds.add(operationId);
+  if (cancelledOperationIds.size > 512) {
+    const oldest = cancelledOperationIds.values().next().value;
+    if (oldest) cancelledOperationIds.delete(oldest);
+  }
   const child = activeCancellableCommands.get(operationId);
   if (!child || !child.pid) {
-    return res.json({ success: true, stopped: false, message: "No active command was found; the UI will not start another step." });
+    return res.json({ success: true, stopped: false, message: "Cancellation recorded. No later command for this scan will start." });
   }
 
   try {
