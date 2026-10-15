@@ -27,9 +27,15 @@ The GitHub Actions workflow builds two Windows x64 executables on every successf
 
 Download them from the **Artifacts** section of the successful `Verify and package` workflow run. The desktop package includes its own Chromium/Electron runtime and does not require a separate Node.js installation on the target PC. Windows system repair and activation tasks still require Windows, and actions marked as administrator-only require elevating the app and approving the Windows UAC prompt.
 
-The Electron desktop package targets modern 64-bit Windows 10/11. Windows 7 should continue using the documented legacy browser/Node.js setup; current Electron releases are not a supported or safe Windows 7 target. The EXE is not code-signed, so Windows SmartScreen may show an unknown-publisher warning.
+The GitHub Actions workflow publishes two separate desktop builds:
+- **Modern build** (`trust-key-windows-repair-exe`): Electron 44, Windows 10/11 x64.
+- **Legacy build** (`trust-key-windows-repair-win7-x86-x64`): Electron 22.3.27 / Chromium 108, with one installer that selects x64 or ia32 and separate portable executables for x64 and ia32. Electron 22 is the last Electron major line to run on Windows 7; it is out of security support, so the legacy package is intended only for local/offline maintenance and should not be used for general web browsing.
 
-For local development, run `npm install --include=optional` then `npm run desktop`. To create the Windows installer/portable executables locally on Windows x64, run `npm run dist:win`.
+Download the matching ZIP from the **Artifacts** section of the successful `Verify and package` workflow run. The portable EXE needs no separate Node.js installation. The installer/portable package has not been tested on every physical Windows 7 device; use Windows 7 SP1 and test on a non-critical machine first. Windows repair actions that require administrator rights still prompt for UAC.
+
+The EXEs are not code-signed, so Windows SmartScreen may show an unknown-publisher warning.
+
+For local development, run `npm install --include=optional` then `npm run desktop`. Build the current Windows 10/11 x64 EXEs with `npm run dist:win`, or build the legacy Windows 7 x86/x64 EXEs on Windows with `npm run dist:win:legacy`.
 
 ## Windows and Office activation
 
