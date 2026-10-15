@@ -36,6 +36,18 @@ export async function executeWhitelistedCommand(command: string, customSource?: 
   }
 }
 
+export interface WindowsIntegrityLogDetails {
+  cbs: { path: string; available: boolean; entries: string[] };
+  dism: { path: string; available: boolean; entries: string[] };
+  fileIssues: string[];
+}
+
+export async function fetchIntegrityLogDetails(): Promise<WindowsIntegrityLogDetails> {
+  const json = await jsonFetch('/api/system/integrity/details');
+  if (!json.success) throw new Error(json.error || 'Failed to read Windows integrity logs');
+  return json.data as WindowsIntegrityLogDetails;
+}
+
 export async function fetchLogFiles(): Promise<LogFileEntry[]> {
   try { const json = await jsonFetch('/api/logs'); return json.success && Array.isArray(json.logs) ? json.logs : []; }
   catch { return []; }
