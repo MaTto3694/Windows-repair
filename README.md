@@ -19,6 +19,18 @@ Windows 7 and Node.js 12 are both out of support. Use the Windows 7 setup only f
 
 The production server needs only the runtime dependency listed under `dependencies`; Vite and the frontend build stack are development dependencies. The production server bundle is compiled for Node.js 12.22 syntax so a prebuilt package can run on a Windows 7 legacy runtime. The build itself still needs a modern Node.js runtime.
 
+## Windows desktop EXE
+
+The GitHub Actions workflow builds two Windows x64 executables on every successful main-branch build:
+- `Trust Key Windows Repair-1.0.0-x64.exe`: interactive Windows installer with Start Menu and Desktop shortcuts.
+- `Trust Key Windows Repair-1.0.0-Portable.exe`: portable executable that does not require an installer.
+
+Download them from the **Artifacts** section of the successful `Verify and package` workflow run. The desktop package includes its own Chromium/Electron runtime and does not require a separate Node.js installation on the target PC. Windows system repair and activation tasks still require Windows, and actions marked as administrator-only require elevating the app and approving the Windows UAC prompt.
+
+The Electron desktop package targets modern 64-bit Windows 10/11. Windows 7 should continue using the documented legacy browser/Node.js setup; current Electron releases are not a supported or safe Windows 7 target. The EXE is not code-signed, so Windows SmartScreen may show an unknown-publisher warning.
+
+For local development, run `npm install --include=optional` then `npm run desktop`. To create the Windows installer/portable executables locally on Windows x64, run `npm run dist:win`.
+
 ## Windows and Office activation
 
 The Activation page checks Windows activation using the built-in `slmgr.vbs /xpr` command and requests Windows activation using `slmgr.vbs /ato`. For Office installs that contain `ospp.vbs`, it checks `/dstatusall` and requests activation with `/act`. Activation uses the license already installed; it does not generate product keys or bypass licensing. Run as Administrator for activation attempts.
