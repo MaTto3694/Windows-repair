@@ -63,7 +63,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 font-sans text-slate-100 selection:bg-blue-500 selection:text-white">
       {/* Top Header Navbar */}
       <Navbar
         systemInfo={systemInfo}
