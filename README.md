@@ -35,6 +35,9 @@ Download the matching ZIP from the **Artifacts** section of the successful `Veri
 
 The EXEs are not code-signed, so Windows SmartScreen may show an unknown-publisher warning.
 
+
+Desktop startup diagnostics are written to `startup.log` under the app's Windows user-data folder (usually `%APPDATA%\Trust Key Windows Repair\`, or the Legacy product-name folder for the Windows 7 build). If the UI does not appear, include that log when reporting the problem.
+
 For local development, run `npm install --include=optional` then `npm run desktop`. Build the current Windows 10/11 x64 EXEs with `npm run dist:win`, or build the legacy Windows 7 x86/x64 EXEs on Windows with `npm run dist:win:legacy`.
 
 ## Windows and Office activation
