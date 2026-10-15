@@ -10,7 +10,9 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "desktop": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --publish never --win nsis portable"
+    "dist:win": "npm run build && electron-builder --publish never --win nsis portable",
+    "build:legacy": "vite build --config vite.config.legacy.ts && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --target=node12.22 --outfile=dist/server.cjs",
+    "dist:win:legacy": "npm run build:legacy && electron-builder --config electron-builder.legacy.yml --publish never"
   },
   "dependencies": {
     "express": "^4.21.2"
