@@ -3,9 +3,37 @@ import path from "path";
 import fs from "fs";
 import os from "os";
 import { execFile } from "child_process";
+import type { ChildProcess } from "child_process";
 import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
+const activeCancellableCommands = new Map<string, ChildProcess>();
+
+async function runCancellableFile(
+  exe: string,
+  args: string[],
+  operationId: string,
+  timeout = 1800000
+): Promise<{ stdout: string; stderr: string }> {
+  if (process.platform !== "win32") throw new Error("This operation requires a Windows server.");
+  if (activeCancellableCommands.has(operationId)) throw new Error("This scan already has a command running.");
+
+  return new Promise((resolve, reject) => {
+    let child: ChildProcess;
+    child = execFile(exe, args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (activeCancellableCommands.get(operationId) === child) activeCancellableCommands.delete(operationId);
+      if (error) {
+        const commandError = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
+        commandError.stdout = String(stdout || "");
+        commandError.stderr = String(stderr || "");
+        reject(commandError);
+      } else {
+        resolve({ stdout: String(stdout || ""), stderr: String(stderr || "") });
+      }
+    });
+    activeCancellableCommands.set(operationId, child);
+  });
+}
 const app = express();
 const PORT = Number(process.env.TRUSTKEY_PORT || 3000);
 app.use(express.json({ limit: "1mb" }));
@@ -380,6 +408,39 @@ app.get("/api/logs", (_req,res) => {
 });
 app.post("/api/logs",(req,res)=>{const b=req.body||{},op=String(b.operation||"unknown").replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,80);writeLogFile(new Date().toISOString().slice(0,10)+"_"+op+".log","Timestamp: "+new Date().toISOString()+"\nOperation: "+b.operation+"\nCommand: "+b.command+"\nExit Code: "+b.exitCode+"\nResult: "+b.result+"\nSTDOUT:\n"+(b.output||"")+"\nSTDERR:\n"+(b.errorOutput||""));res.json({success:true});});
 
+app.post("/api/execute/cancel", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, stopped: false, error: "Command cancellation requires a Windows host." });
+  }
+  const operationId = typeof req.body?.operationId === "string" ? req.body.operationId : "";
+  if (!/^[a-zA-Z0-9_-]{8,100}$/.test(operationId)) {
+    return res.status(400).json({ success: false, stopped: false, error: "A valid operation ID is required." });
+  }
+  const child = activeCancellableCommands.get(operationId);
+  if (!child || !child.pid) {
+    return res.json({ success: true, stopped: false, message: "No active command was found; the UI will not start another step." });
+  }
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      execFile("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 10000 }, (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    return res.json({ success: true, stopped: true, message: "The active Windows command was terminated." });
+  } catch {
+    const stopped = child.kill();
+    return res.json({
+      success: stopped,
+      stopped,
+      message: stopped
+        ? "A stop signal was sent to the active Windows command."
+        : "The command could not be stopped directly; the UI will not start another step."
+    });
+  }
+});
+
 app.post("/api/execute",async(req,res)=>{
   const command=typeof req.body?.command==="string"?req.body.command.trim():"", source=typeof req.body?.customSource==="string"?req.body.customSource.trim():"";
   const key=command.toLowerCase().replace(/\s+/g," ");
@@ -412,8 +473,22 @@ app.post("/api/execute",async(req,res)=>{
     return res.status(400).json({ success: false, error: "CHKDSK /scan is not available on Windows 7. Use a supported CHKDSK option instead." });
   }
   if(spec.admin && !(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
-  try{const r=await runFile(spec.exe,args,1800000);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: 0\n"+r.stdout+"\n"+r.stderr);res.json({success:true,command,exitCode:0,stdout:r.stdout,stderr:r.stderr,timestamp:new Date().toISOString(),status:"SUCCESS"});}
-  catch(e:any){const code=typeof e?.code==="number"?e.code:1,err=e?.stderr||e?.message||String(e);writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: "+code+"\n"+(e?.stdout||"")+"\n"+err);res.status(500).json({success:false,command,exitCode:code,stdout:e?.stdout||"",stderr:err,error:err});}
+  const rawOperationId = req.body?.operationId;
+  if (rawOperationId !== undefined && (typeof rawOperationId !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(rawOperationId))) {
+    return res.status(400).json({success:false,error:"Invalid command operation ID."});
+  }
+  const operationId: string | undefined = typeof rawOperationId === "string" ? rawOperationId : undefined;
+  try {
+    const r = operationId
+      ? await runCancellableFile(spec.exe, args, operationId, 1800000)
+      : await runFile(spec.exe, args, 1800000);
+    writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: 0\n"+r.stdout+"\n"+r.stderr);
+    res.json({success:true,command,exitCode:0,stdout:r.stdout,stderr:r.stderr,timestamp:new Date().toISOString(),status:"SUCCESS"});
+  } catch(e:any) {
+    const code=typeof e?.code==="number"?e.code:1,err=e?.stderr||e?.message||String(e);
+    writeLogFile(new Date().toISOString().slice(0,10)+"_cmd_execution.log","COMMAND: "+command+"\nEXIT: "+code+"\n"+(e?.stdout||"")+"\n"+err);
+    res.status(500).json({success:false,command,exitCode:code,stdout:e?.stdout||"",stderr:err,error:err});
+  }
 });
 
 
