@@ -104,6 +104,7 @@ export type NavigationTab =
   | 'dism'
   | 'disk'
   | 'network'
+  | 'sharing'
   | 'services'
   | 'startup'
   | 'security'
@@ -127,4 +128,36 @@ export interface ActivationDetails {
 export interface ActivationStatus {
   windows: ActivationDetails;
   office: ActivationDetails;
+}
+
+export type SharingServiceState = 'Running' | 'Stopped' | 'NotInstalled' | 'Unknown';
+
+export interface NetworkSharingService {
+  name: string;
+  displayName: string;
+  status: SharingServiceState;
+  startupType: 'Automatic' | 'Manual' | 'Disabled' | 'Unknown';
+}
+
+export interface NetworkSharingStatus {
+  available: boolean;
+  computerName: string;
+  windowsVersion: string;
+  architecture: string;
+  isAdmin: boolean;
+  ipv4Addresses: string[];
+  gateways: string[];
+  networkCategory: string;
+  firewallProfiles: {
+    domain: string;
+    private: string;
+    public: string;
+  };
+  services: NetworkSharingService[];
+}
+
+export interface NetworkSharingActionResult {
+  success: boolean;
+  message: string;
+  results: Array<{ type: string; name: string; status: string; details: string }>;
 }
