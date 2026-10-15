@@ -91,9 +91,9 @@ export interface RepairReportData {
   dismStatus: string;
   diskStatus: string;
   networkStatus: string;
-  problemsFound: string;
-  problemsRepaired: string;
-  problemsRemaining: string;
+  problemsFound: string | number;
+  problemsRepaired: string | number;
+  problemsRemaining: string | number;
   recommendation: string;
   timestamp: string;
 }

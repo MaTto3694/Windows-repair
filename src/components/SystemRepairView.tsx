@@ -58,18 +58,15 @@ export const SystemRepairView: React.FC = () => {
     setActiveAction('dism-repair');
     setProgress(0);
 
-    let cmd = 'DISM /Online /Cleanup-Image /RestoreHealth';
-    if (customSourceEnabled && repairSourcePath.trim()) {
-      cmd += ` /Source:wim:${repairSourcePath.trim()}:1 /LimitAccess`;
-    }
-
-    setTerminalOutput(`Executing ${cmd}...\nThis operation can take 5-15 minutes.\n`);
+    const baseCmd = 'DISM /Online /Cleanup-Image /RestoreHealth';
+    const customSource = customSourceEnabled && repairSourcePath.trim() ? repairSourcePath.trim() : undefined;
+    setTerminalOutput(`Executing ${baseCmd}${customSource ? ` (Custom Source: ${customSource})` : ''}...\nThis operation can take 5-15 minutes.\n`);
 
     const interval = setInterval(() => {
       setProgress((prev) => (prev >= 90 ? 90 : prev + 10));
     }, 800);
 
-    const result = await executeWhitelistedCommand(cmd, repairSourcePath);
+    const result = await executeWhitelistedCommand(baseCmd, customSource);
     clearInterval(interval);
     setProgress(75);
 
@@ -85,7 +82,7 @@ export const SystemRepairView: React.FC = () => {
 
     await createLogEntry({
       operation: 'DISM_RestoreHealth_SFC',
-      command: cmd,
+      command: baseCmd + (customSource ? ` (Custom Source: ${customSource})` : ''),
       exitCode: sfcResult.exitCode,
       output: log,
       errorOutput: result.stderr,

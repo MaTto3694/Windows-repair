@@ -255,8 +255,7 @@ export const WHITELISTED_COMMANDS: WhitelistedCommand[] = [
     requiresAdmin: false,
   }
 ];
-
-export const STANDALONE_PROJECT_FILES = {
+export const STANDALONE_PROJECT_FILES: Record<string, string> = {
   'build.bat': '@echo off\r\necho Standalone EXE packaging is not configured in this React/Node project yet.\r\necho Use the project build script to produce the web/server build.\r\npause\r\n',
   'README.txt': 'This screen is informational only. The current application is a Vite + React frontend with an Express/Node backend. No PyInstaller/PyQt6 source is bundled here.\r\n'
-};\n
+};
