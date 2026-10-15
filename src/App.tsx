@@ -19,6 +19,7 @@ import { StandalonePackageView } from './components/StandalonePackageView';
 import { SettingsView } from './components/SettingsView';
 import { AboutView } from './components/AboutView';
 import { ActivationView } from './components/ActivationView';
+import { NetworkSharingView } from './components/NetworkSharingView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
@@ -97,6 +98,8 @@ export default function App() {
           {activeTab === 'disk' && <DiskCheckView />}
 
           {activeTab === 'network' && <NetworkRepairView />}
+
+          {activeTab === 'sharing' && <NetworkSharingView />}
 
           {activeTab === 'services' && <ServicesView />}
 
