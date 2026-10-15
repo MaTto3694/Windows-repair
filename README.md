@@ -22,7 +22,7 @@ The production server needs only the runtime dependency listed under `dependenci
 ## Windows desktop EXE
 
 The GitHub Actions workflow builds two Windows x64 executables on every successful main-branch build:
-- `Trust Key Windows Repair-1.0.0-x64.exe`: interactive Windows installer with Start Menu and Desktop shortcuts.
+- `Trust Key Windows Repair-1.0.0-Setup.exe`: interactive Windows installer with Start Menu and Desktop shortcuts.
 - `Trust Key Windows Repair-1.0.0-Portable.exe`: portable executable that does not require an installer.
 
 Download them from the **Artifacts** section of the successful `Verify and package` workflow run. The desktop package includes its own Chromium/Electron runtime and does not require a separate Node.js installation on the target PC. Windows system repair and activation tasks still require Windows, and actions marked as administrator-only require elevating the app and approving the Windows UAC prompt.
