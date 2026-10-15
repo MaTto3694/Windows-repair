@@ -103,3 +103,18 @@ export async function activateWindows(): Promise<{ success: boolean; message: st
 export async function activateOffice(): Promise<{ success: boolean; message: string; output: string }> {
   return jsonFetch('/api/activation/office/activate', { method: 'POST' });
 }
+
+ 
+export async function fetchNetworkSharingStatus(): Promise<import('../types').NetworkSharingStatus> {
+  const json = await jsonFetch('/api/network/sharing/status');
+  if (!json.success) throw new Error(json.error || 'Failed to read network sharing status');
+  return json.data as import('../types').NetworkSharingStatus;
+}
+
+export async function enableNetworkSharing(): Promise<import('../types').NetworkSharingActionResult> {
+  return jsonFetch('/api/network/sharing/enable', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmedTrustedNetwork: true })
+  });
+}
