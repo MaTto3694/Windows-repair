@@ -87,18 +87,224 @@ async function isAdmin() {
 }
 function parseJson(s: string) { return s.trim() ? JSON.parse(s) : null; }
 
-app.get("/api/system/info", async (_req,res) => {
-  if (process.platform !== "win32") return res.json({success:true,data:{platform:process.platform,isWindows:false,osVersion:os.release(),buildNumber:"",architecture:process.arch,processor:os.cpus()[0]?.model||"Unknown",totalRam:(os.totalmem()/1073741824).toFixed(1)+" GB",availableRam:(os.freemem()/1073741824).toFixed(1)+" GB",ramUsagePercent:Math.round((1-os.freemem()/os.totalmem())*100),diskInfo:{driveLetter:"C:",totalSpace:"Unavailable",freeSpace:"Unavailable",usagePercent:0,status:"Unavailable"},isAdmin:false,internetStatus:"Offline",lastScan:new Date().toISOString(),systemHealth:"Warning",defenderStatus:{realTimeProtection:false,antivirusEnabled:false,signatureVersion:"Unavailable",lastUpdate:"Unavailable"}}});
+function decodePowerShellValue(encoded: string): string {
+  const decoded = Buffer.from(encoded.trim(), "base64").toString("utf8");
+  return decoded === "__EMPTY__" ? "" : decoded;
+}
+
+function decodePowerShellValues(output: string, expectedCount: number): string[] {
+  const lines = output.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length < expectedCount) throw new Error("PowerShell returned incomplete diagnostic data.");
+  return lines.slice(0, expectedCount).map(decodePowerShellValue);
+}
+
+function decodePowerShellRows(output: string, columnCount: number): string[][] {
+  return output.split(/\r?\n/).map(line => line.trim()).filter(line => line.includes("|"))
+    .map(line => line.split("|")).filter(parts => parts.length === columnCount)
+    .map(parts => parts.map(decodePowerShellValue));
+}
+
+function windowsRoot(): string {
+  return process.env.SystemRoot || process.env.windir || "C:\\Windows";
+}
+
+function cscriptPath(): string {
+  return path.win32.join(windowsRoot(), "System32", "cscript.exe");
+}
+
+type ActivationState = "activated" | "expiring" | "not_activated" | "mixed" | "unknown" | "unavailable";
+type ActivationDetails = { available: boolean; status: ActivationState; message: string; output: string };
+
+function classifyWindowsActivation(output: string): ActivationState {
+  const text = output.toLowerCase();
+  if (/activation will expire|will expire on|expires on/.test(text)) return "expiring";
+  if (/permanently activated|license status:\s*licensed/.test(text)) return "activated";
+  if (/not activated|not licensed|unlicensed|notification|grace period expired|license status:\s*(notification|unlicensed)/.test(text)) return "not_activated";
+  return "unknown";
+}
+
+function windowsActivationMessage(status: ActivationState): string {
+  if (status === "activated") return "Windows reports that it is activated.";
+  if (status === "expiring") return "Windows reports a time-limited activation. Review the output for expiry details.";
+  if (status === "not_activated") return "Windows does not report an active license. Use a valid license for this Windows edition.";
+  return "Windows returned diagnostic output, but its activation state could not be classified reliably. Review the output.";
+}
+
+async function readWindowsActivationStatus(): Promise<ActivationDetails> {
+  if (!fs.existsSync(cscriptPath())) return { available: false, status: "unavailable", message: "Windows Script Host was not found.", output: "" };
+  const slmgrPath = path.win32.join(windowsRoot(), "System32", "slmgr.vbs");
+  if (!fs.existsSync(slmgrPath)) return { available: false, status: "unavailable", message: "The Windows licensing script slmgr.vbs was not found.", output: "" };
   try {
-    const ps="$os=Get-CimInstance Win32_OperatingSystem;$cpu=Get-CimInstance Win32_Processor|Select-Object -First 1;$v=Get-Volume -DriveLetter C -ErrorAction SilentlyContinue;$m=Get-MpComputerStatus -ErrorAction SilentlyContinue;[pscustomobject]@{os=$os.Caption;build=$os.BuildNumber;arch=$os.OSArchitecture;cpu=$cpu.Name;ram=[math]::Round($os.TotalVisibleMemorySize/1MB,1);free=[math]::Round($os.FreePhysicalMemory/1MB,1);disk=if($v){[math]::Round($v.Size/1GB,1)}else{0};dfree=if($v){[math]::Round($v.SizeRemaining/1GB,1)}else{0};health=if($v){$v.HealthStatus}else{'Unavailable'};rt=if($m){$m.RealTimeProtectionEnabled}else{$false};av=if($m){$m.AntivirusEnabled}else{$false};sig=if($m){$m.AMProductVersion}else{'Unavailable'};updated=if($m){$m.AntivirusSignatureLastUpdated.ToString('o')}else{'Unavailable'}}|ConvertTo-Json -Compress";
-    const d:any=parseJson((await runPowerShell(ps)).stdout);
-    const ram=Number(d.ram||0), free=Number(d.free||0), disk=Number(d.disk||0), dfree=Number(d.dfree||0);
+    const result = await runFile(cscriptPath(), ["//nologo", slmgrPath, "/xpr"], 60000);
+    const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+    const status = classifyWindowsActivation(output);
+    return { available: true, status, message: windowsActivationMessage(status), output };
+  } catch (e: any) {
+    const output = [e?.stdout, e?.stderr, e?.message].filter(Boolean).join("\n").trim();
+    const status = classifyWindowsActivation(output);
+    return { available: true, status, message: output || "Could not read Windows activation status.", output };
+  }
+}
+
+function findOfficeOsppPath(): string | null {
+  const roots = [
+    process.env.ProgramW6432, process.env.ProgramFiles, process.env["ProgramFiles(x86)"],
+    "C:\\Program Files", "C:\\Program Files (x86)"
+  ].filter((value): value is string => Boolean(value));
+  const candidates: string[] = [];
+  for (const root of Array.from(new Set(roots))) {
+    for (const version of ["Office16", "Office15", "Office14", "Office12"]) {
+      candidates.push(path.win32.join(root, "Microsoft Office", "root", version, "ospp.vbs"));
+      candidates.push(path.win32.join(root, "Microsoft Office", version, "ospp.vbs"));
+    }
+  }
+  return candidates.find(candidate => fs.existsSync(candidate)) || null;
+}
+
+function classifyOfficeActivation(output: string): ActivationState {
+  const states = Array.from(output.matchAll(/LICENSE STATUS:\s*---([A-Z_]+)---/gi)).map(match => match[1].toUpperCase());
+  if (states.length) {
+    const licensedCount = states.filter(state => state === "LICENSED").length;
+    if (licensedCount === states.length) return "activated";
+    if (licensedCount > 0) return "mixed";
+    return "not_activated";
+  }
+  const text = output.toLowerCase();
+  if (/license status:\s*licensed/.test(text)) return "activated";
+  if (/unlicensed|notification|oob_grace|non_genuine_grace/.test(text)) return "not_activated";
+  return "unknown";
+}
+
+function officeActivationMessage(status: ActivationState): string {
+  if (status === "activated") return "Office reports that all listed OSPP licenses are licensed.";
+  if (status === "mixed") return "Office reports mixed license states. Review the details for each installed license.";
+  if (status === "not_activated") return "Office reports a license state that is not activated. Use a valid license for the installed Office edition.";
+  return "Office returned diagnostic output, but its license state could not be classified reliably. Review the output.";
+}
+
+async function readOfficeActivationStatus(): Promise<ActivationDetails> {
+  const officeScript = findOfficeOsppPath();
+  if (!officeScript) return {
+    available: false,
+    status: "unavailable",
+    message: "No ospp.vbs script was found. This check supports Office perpetual/volume installations that include OSPP; Microsoft 365 Apps subscriptions may need activation from an Office app using the licensed account.",
+    output: ""
+  };
+  try {
+    const result = await runFile(cscriptPath(), ["//nologo", officeScript, "/dstatusall"], 60000);
+    const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+    const status = classifyOfficeActivation(output);
+    return { available: true, status, message: officeActivationMessage(status), output };
+  } catch (e: any) {
+    const output = [e?.stdout, e?.stderr, e?.message].filter(Boolean).join("\n").trim();
+    const status = classifyOfficeActivation(output);
+    return { available: true, status, message: output || "Could not read Office activation status.", output };
+  }
+}
+
+function psQuote(value: string): string {
+  return "'" + value.replace(/'/g, "''") + "'";
+}
+
+app.get("/api/system/info", async (_req, res) => {
+  if (process.platform !== "win32") {
+    return res.json({
+      success: true,
+      data: {
+        platform: process.platform, isWindows: false, osVersion: os.release(), buildNumber: "",
+        architecture: process.arch, processor: os.cpus()[0]?.model || "Unknown",
+        totalRam: (os.totalmem() / 1073741824).toFixed(1) + " GB",
+        availableRam: (os.freemem() / 1073741824).toFixed(1) + " GB",
+        ramUsagePercent: Math.round((1 - os.freemem() / os.totalmem()) * 100),
+        diskInfo: { driveLetter: "Unavailable", totalSpace: "Unavailable", freeSpace: "Unavailable", usagePercent: 0, status: "Unavailable" },
+        isAdmin: false, internetStatus: "Offline", lastScan: new Date().toISOString(), systemHealth: "Warning",
+        defenderStatus: { realTimeProtection: false, antivirusEnabled: false, signatureVersion: "Unavailable", lastUpdate: "Unavailable" }
+      }
+    });
+  }
+
+  try {
+    // WMI and Base64 scalar output work with Windows PowerShell 2.0 on Windows 7.
+    const ps = "$os=Get-WmiObject -Class Win32_OperatingSystem;$cpu=Get-WmiObject -Class Win32_Processor|Select-Object -First 1;$v=Get-WmiObject -Class Win32_LogicalDisk -Filter \\"DeviceID='C:'\\";$m=$null;if(Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue){$m=Get-MpComputerStatus -ErrorAction SilentlyContinue};$ram=[math]::Round($os.TotalVisibleMemorySize/1MB,1);$free=[math]::Round($os.FreePhysicalMemory/1MB,1);$disk=0;$dfree=0;if($v){$disk=[math]::Round($v.Size/1GB,1);$dfree=[math]::Round($v.FreeSpace/1GB,1)};$health='Unavailable';if($v -and $v.Status){$health=$v.Status};$rt=$false;$av=$false;$sig='Unavailable';$updated='Unavailable';if($m){$rt=$m.RealTimeProtectionEnabled;$av=$m.AntivirusEnabled;if($m.AMProductVersion){$sig=$m.AMProductVersion};if($m.AntivirusSignatureLastUpdated){$updated=$m.AntivirusSignatureLastUpdated.ToString('o')}};$values=@($os.Caption,$os.BuildNumber,$os.OSArchitecture,$cpu.Name,$ram,$free,$disk,$dfree,$health,$rt,$av,$sig,$updated);foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};[Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value)))}";
+    const fields = decodePowerShellValues((await runPowerShell(ps)).stdout, 13);
+    const d = {
+      os: fields[0], build: fields[1], arch: fields[2], cpu: fields[3],
+      ram: fields[4], free: fields[5], disk: fields[6], dfree: fields[7],
+      health: fields[8], rt: fields[9].toLowerCase() === "true", av: fields[10].toLowerCase() === "true",
+      sig: fields[11], updated: fields[12]
+    };
+    const ram = Number(d.ram || 0), free = Number(d.free || 0), disk = Number(d.disk || 0), dfree = Number(d.dfree || 0);
     const admin = await isAdmin();
-    let internetStatus:"Connected"|"Limited"|"Offline" = "Offline";
-    try { const net = await runPowerShell("(Test-NetConnection -ComputerName www.microsoft.com -Port 443 -InformationLevel Quiet)"); internetStatus = net.stdout.trim().toLowerCase()==="true" ? "Connected" : "Limited"; } catch { internetStatus = "Offline"; }
-    const systemHealth = !admin ? "Warning" : (d.rt && d.av && (d.health==="Healthy" || d.health==="Online")) ? "Healthy" : "Warning";
-    res.json({success:true,data:{platform:"win32",isWindows:true,osVersion:d.os||"Windows",buildNumber:String(d.build||""),architecture:d.arch||"x64",processor:d.cpu||"Unknown",totalRam:ram.toFixed(1)+" GB",availableRam:free.toFixed(1)+" GB",ramUsagePercent:ram?Math.round((1-free/ram)*100):0,diskInfo:{driveLetter:"C:",totalSpace:disk.toFixed(1)+" GB",freeSpace:dfree.toFixed(1)+" GB",usagePercent:disk?Math.round((1-dfree/disk)*100):0,status:d.health||"Unavailable"},isAdmin:admin,internetStatus,lastScan:new Date().toISOString(),systemHealth,defenderStatus:{realTimeProtection:Boolean(d.rt),antivirusEnabled:Boolean(d.av),signatureVersion:d.sig||"Unavailable",lastUpdate:d.updated||"Unavailable"}}});
-  } catch(e) { res.status(500).json({success:false,error:String(e)}); }
+    let internetStatus: "Connected" | "Limited" | "Offline" = "Offline";
+    try {
+      const net = await runFile("ping.exe", ["-n", "1", "-w", "2500", "www.microsoft.com"], 7000);
+      internetStatus = /TTL=/i.test(net.stdout) ? "Connected" : "Limited";
+    } catch (e: any) {
+      internetStatus = e?.code === "ENOENT" || e?.code === "ETIMEDOUT" ? "Offline" : "Limited";
+    }
+    const diskHealthy = ["OK", "HEALTHY", "ONLINE"].includes(String(d.health).toUpperCase());
+    const systemHealth = admin && d.rt && d.av && diskHealthy ? "Healthy" : "Warning";
+    res.json({
+      success: true,
+      data: {
+        platform: "win32", isWindows: true, osVersion: d.os || "Windows", buildNumber: String(d.build || ""),
+        architecture: d.arch || "Unknown", processor: d.cpu || "Unknown",
+        totalRam: ram.toFixed(1) + " GB", availableRam: free.toFixed(1) + " GB",
+        ramUsagePercent: ram ? Math.round((1 - free / ram) * 100) : 0,
+        diskInfo: {
+          driveLetter: "C:", totalSpace: disk.toFixed(1) + " GB", freeSpace: dfree.toFixed(1) + " GB",
+          usagePercent: disk ? Math.round((1 - dfree / disk) * 100) : 0, status: d.health || "Unavailable"
+        },
+        isAdmin: admin, internetStatus, lastScan: new Date().toISOString(), systemHealth,
+        defenderStatus: { realTimeProtection: d.rt, antivirusEnabled: d.av, signatureVersion: d.sig || "Unavailable", lastUpdate: d.updated || "Unavailable" }
+      }
+    });
+  } catch (e) {
+    res.status(500).json({ success: false, error: String(e) });
+  }
+});
+
+
+app.get("/api/activation/status", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, error: "License activation checks require a Windows host." });
+  const [windows, office] = await Promise.all([readWindowsActivationStatus(), readOfficeActivationStatus()]);
+  res.json({ success: true, data: { windows, office } });
+});
+
+app.post("/api/activation/windows/activate", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, message: "Windows activation requires a Windows host.", output: "" });
+  if (!(await isAdmin())) return res.status(403).json({ success: false, message: "Administrator privileges are required. Restart the tool as Administrator and retry.", output: "" });
+  const slmgrPath = path.win32.join(windowsRoot(), "System32", "slmgr.vbs");
+  if (!fs.existsSync(slmgrPath)) return res.status(404).json({ success: false, message: "The Windows licensing script slmgr.vbs was not found.", output: "" });
+  try {
+    const result = await runFile(cscriptPath(), ["//nologo", slmgrPath, "/ato"], 180000);
+    const verify = await readWindowsActivationStatus();
+    const output = ["Windows activation request:", result.stdout, result.stderr, "Current status:", verify.output].filter(Boolean).join("\n").trim();
+    return res.json({ success: true, message: "The official Windows activation request completed. This does not guarantee activation; confirm the reported status and use a valid license.", output });
+  } catch (e: any) {
+    const output = [e?.stdout, e?.stderr, e?.message].filter(Boolean).join("\n").trim();
+    return res.status(500).json({ success: false, message: "Windows activation could not be completed.", output });
+  }
+});
+
+app.post("/api/activation/office/activate", async (_req, res) => {
+  if (process.platform !== "win32") return res.status(501).json({ success: false, message: "Office activation requires a Windows host.", output: "" });
+  if (!(await isAdmin())) return res.status(403).json({ success: false, message: "Administrator privileges are required. Restart the tool as Administrator and retry.", output: "" });
+  const officeScript = findOfficeOsppPath();
+  if (!officeScript) return res.status(404).json({
+    success: false,
+    message: "No supported OSPP script was found. Microsoft 365 Apps subscriptions must be checked from an Office app using the licensed account.",
+    output: ""
+  });
+  try {
+    const result = await runFile(cscriptPath(), ["//nologo", officeScript, "/act"], 180000);
+    const verify = await readOfficeActivationStatus();
+    const output = ["Office activation request:", result.stdout, result.stderr, "Current status:", verify.output].filter(Boolean).join("\n").trim();
+    return res.json({ success: true, message: "The official Office activation request completed. This does not guarantee activation; confirm the reported status and use a valid Office license.", output });
+  } catch (e: any) {
+    const output = [e?.stdout, e?.stderr, e?.message].filter(Boolean).join("\n").trim();
+    return res.status(500).json({ success: false, message: "Office activation could not be completed.", output });
+  }
 });
 
 app.get("/api/logs", (_req,res) => {
