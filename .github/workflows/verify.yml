@@ -54,6 +54,19 @@ jobs:
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
+      - name: Restore modern Node.js for Electron packaging
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Windows installer and portable EXE
+        run: npm run dist:win
+      - name: Upload Windows EXE files
+        uses: actions/upload-artifact@v4
+        with:
+          name: trust-key-windows-repair-exe
+          path: |
+            release/*.exe
+          if-no-files-found: error
       - name: Upload production package
         uses: actions/upload-artifact@v4
         with:
