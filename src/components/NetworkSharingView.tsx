@@ -48,7 +48,7 @@ export const NetworkSharingView: React.FC = () => {
     setError('');
     setActionResult(null);
     try {
-      const result = await enableNetworkSharing();
+      const result = await enableNetworkSharing(trustedConfirmed);
       setActionResult(result);
       await refresh();
       if (!result.success) setError(result.message);
