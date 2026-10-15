@@ -7,13 +7,13 @@ import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.TRUSTKEY_PORT || 3000);
 app.use(express.json({ limit: "1mb" }));
 
 // This repair API controls privileged local Windows operations. Restrict it to
 // the local UI and reject unexpected Host/Origin values (including DNS rebinding).
-const allowedLocalHosts = new Set(["localhost:3000", "127.0.0.1:3000"]);
-const allowedLocalOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
+const allowedLocalHosts = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const allowedLocalOrigins = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
 app.use("/api", (req, res, next) => {
   const host = (req.get("host") || "").toLowerCase();
   if (!allowedLocalHosts.has(host)) {
@@ -39,7 +39,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-const LOGS_DIR = path.join(process.cwd(), "logs");
+const LOGS_DIR = path.join(process.env.TRUSTKEY_APP_DATA || process.cwd(), "logs");
 if (!fs.existsSync(LOGS_DIR)) fs.mkdirSync(LOGS_DIR, { recursive: true });
 
 type CommandSpec = { exe: string; args: string[]; admin: boolean };
@@ -425,7 +425,7 @@ app.post("/api/system/elevate", async (_req, res) => {
   if (await isAdmin()) return res.json({ success: true, alreadyAdmin: true });
   try {
     const executable = psQuote(process.execPath);
-    const args = process.argv.slice(1).map(psQuote).join(",");
+    const args = (process.versions.electron ? ["--relaunch-as-admin"] : process.argv.slice(1)).map(psQuote).join(",");
     const workingDirectory = psQuote(process.cwd());
     const script = "$exe=" + executable + ";$a=@(" + args + ");$wd=" + workingDirectory + ";Start-Process -FilePath $exe -ArgumentList $a -WorkingDirectory $wd -Verb RunAs";
     await runPowerShell(script, 30000);
@@ -451,7 +451,7 @@ async function startServer() {
     const vite = await createServer({ server: { middlewareMode: true }, appType: "spa" });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
+    const distPath = process.env.TRUSTKEY_APP_DIST || path.join(process.cwd(), "dist");
     if (!fs.existsSync(path.join(distPath, "index.html"))) {
       throw new Error("Production assets were not found. Build on a supported development machine before running the production server.");
     }
