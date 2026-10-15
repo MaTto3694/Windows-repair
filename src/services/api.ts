@@ -3,7 +3,7 @@ import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, Startup
 async function jsonFetch(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  if (!res.ok) throw new Error(data.error || data.message || ('HTTP ' + res.status));
   return data;
 }
 
