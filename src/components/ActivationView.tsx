@@ -146,6 +146,23 @@ export const ActivationView: React.FC = () => {
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs leading-5 text-slate-400">
         <strong className="text-slate-300">Compatibility notes:</strong> Windows activation uses the installed product license. Office activation through OSPP is intended for Office versions that include <code>ospp.vbs</code>; Microsoft 365 Apps subscriptions may need to be activated from an Office app using the licensed account. Windows 7 is out of Microsoft support, and current Microsoft 365 Apps are not supported on it.
       </div>
+      <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3">
+        <div>
+          <h3 className="font-bold text-slate-100">Third-party activation tools</h3>
+          <p className="mt-1 text-xs leading-5 text-slate-300">
+            Microsoft Activation Scripts (MAS) is an external community project, separate from Trust Key. This app does not download or execute its PowerShell commands.
+            Review the upstream source and understand the licensing implications before using any third-party activation tool.
+          </p>
+        </div>
+        <a
+          href="https://github.com/massgravel/Microsoft-Activation-Scripts"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-100 hover:bg-slate-700"
+        >
+          Review MAS source on GitHub ↗
+        </a>
+      </section>
     </div>
   );
 };
