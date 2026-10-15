@@ -280,12 +280,12 @@ app.post("/api/execute", async (req, res) => {
     args.push("/Source:" + source, "/LimitAccess");
   }
 
-  if (spec.admin && !(await isAdmin())) {
-    return res.status(403).json({ success: false, error: "Administrator privileges are required." });
-  }
-
   if (process.platform !== "win32") {
     return res.status(501).json({ success: false, error: "Windows repair commands require a Windows host." });
+  }
+
+  if (spec.admin && !(await isAdmin())) {
+    return res.status(403).json({ success: false, error: "Administrator privileges are required." });
   }
 
   try {
@@ -350,12 +350,12 @@ app.post("/api/services/action", async (req, res) => {
     return res.status(400).json({ success: false, error: "Invalid service or action." });
   }
 
-  if (!(await isAdmin())) {
-    return res.status(403).json({ success: false, error: "Administrator privileges are required." });
-  }
-
   if (process.platform !== "win32") {
     return res.status(501).json({ success: false, error: "Windows service actions require a Windows host." });
+  }
+
+  if (!(await isAdmin())) {
+    return res.status(403).json({ success: false, error: "Administrator privileges are required." });
   }
 
   try {
