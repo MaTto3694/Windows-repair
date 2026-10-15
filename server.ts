@@ -117,7 +117,7 @@ app.post("/api/execute",async(req,res)=>{
     if (/[&|<>^\"\x60\r\n]/.test(source) || source.length > 260) {
       return res.status(400).json({ success: false, error: "Invalid DISM source path." });
     }
-    if (!/^[a-zA-Z]:\\\\/.test(source) && !/^wim:[a-zA-Z]:\\\\/.test(source)) {
+    if (!/^[a-zA-Z]:\\/.test(source) && !/^wim:[a-zA-Z]:\\/.test(source)) {
       return res.status(400).json({ success: false, error: "DISM source must be an absolute Windows path." });
     }
     if (!spec) return res.status(403).json({ success: false, error: "Command is not in the strict whitelist." });
