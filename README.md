@@ -32,6 +32,20 @@ For Windows 10/11, set the connection to **Private** only when it is a trusted L
 
 The feature is intended for local network troubleshooting and has not been tested against every third-party NAS/printer or every physical Windows 7/10/11 configuration. It does not open firewall rules on Public networks; if the current Windows 10/11 profile is Public, setup refuses to proceed until it is changed to Private by the user on a trusted LAN.
 
+## Storage usage and activity report
+
+The **Disk Check (CHKDSK)** page also provides a read-only storage report for local fixed drives:
+
+- Drive capacity, used space, free space, filesystem, and usage percentage.
+- Largest files and folder totals for folders visited by the bounded scan. Folder totals include descendants and overlap with parent totals; do not add those rows together.
+- The most recently created files found by the scan. Creation time is a clue for new downloads/installations, not a guaranteed download timestamp.
+- Up to the 100 most recently deleted items whose metadata is still present in the Windows Recycle Bin.
+- CSV export of the scan and visible storage activity history.
+
+Use **Start monitoring this drive** to record file create/change/delete-or-move events observed after monitoring starts and sample free space every minute. Activity history is saved locally in the app's user-data folder, but the live watcher stops when the app closes. Restart monitoring after reopening the app.
+
+The scan is read-only and does not delete or modify files. It skips reparse points and the protected system-volume/Recycle Bin folders during the general drive walk, applies time/directory/file limits, and marks scans as partial when those limits are reached. Some protected locations may be unreadable, especially without Administrator privileges. File-system events are best-effort and Windows can drop them during heavy activity; a deleted path's exact size may be unknown unless it was observed earlier. The Recycle Bin report does not reconstruct permanently deleted files from before monitoring was enabled. Use the folder scan, activity events, and free-space changes together; never delete Windows system files just because they are large.
+
 ## Windows desktop EXE
 
 The GitHub Actions workflow builds two Windows x64 executables on every successful main-branch build:
