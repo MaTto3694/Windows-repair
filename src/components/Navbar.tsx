@@ -5,6 +5,8 @@ import {
   Wrench,
   RefreshCw,
   Zap,
+  Sun,
+  Moon,
   ChevronRight,
 } from 'lucide-react';
 import { SystemInfo, SystemStatusState } from '../types';
@@ -14,13 +16,17 @@ interface NavbarProps {
   onRestartAdmin: () => void;
   onTriggerAutoRepair: () => void;
   isScanning: boolean;
+  isLightTheme: boolean;
+  onToggleTheme: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   systemInfo,
   onRestartAdmin,
   onTriggerAutoRepair,
-  isScanning
+  isScanning,
+  isLightTheme,
+  onToggleTheme
 }) => {
   const statusStyles: Record<SystemStatusState, string> = {
     Healthy: 'border-emerald-400/20 bg-emerald-400/8 text-emerald-300',
@@ -63,6 +69,16 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={isLightTheme ? 'Switch to dark theme' : 'Switch to light theme'}
+          title={isLightTheme ? 'Switch to dark theme' : 'Switch to light theme'}
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-3 text-[11px] font-semibold text-slate-300 transition hover:border-blue-400/40 hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        >
+          {isLightTheme ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'} mode</span>
+        </button>
         {systemInfo && (
           systemInfo.isAdmin ? (
             <div className="hidden items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 md:flex">
