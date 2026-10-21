@@ -1,10 +1,27 @@
-import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus, NetworkSharingStatus, NetworkSharingActionResult } from '../types';
+import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus, NetworkSharingStatus, NetworkSharingActionResult, StorageDrive, StorageScanResult } from '../types';
 
 async function jsonFetch(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || data.message || ('HTTP ' + res.status));
   return data;
+}
+
+
+export async function fetchStorageDrives(): Promise<StorageDrive[]> {
+  const json = await jsonFetch('/api/storage/drives');
+  if (!json.success) throw new Error(json.error || 'Failed to read local drive space');
+  return Array.isArray(json.data?.drives) ? json.data.drives as StorageDrive[] : [];
+}
+
+export async function scanLargestFiles(driveLetter: string): Promise<StorageScanResult> {
+  const json = await jsonFetch('/api/storage/largest-files', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ driveLetter })
+  });
+  if (!json.success) throw new Error(json.error || 'Failed to scan large files');
+  return json.data as StorageScanResult;
 }
 
 export async function fetchSystemInfo(): Promise<SystemInfo> {
