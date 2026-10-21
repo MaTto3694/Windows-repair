@@ -29,10 +29,20 @@ export default function App() {
   const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
     try { return window.localStorage.getItem('trustkey-theme') === 'light'; } catch { return false; }
   });
+  const [accentColor, setAccentColor] = useState<'blue' | 'red' | 'black'>(() => {
+    try {
+      const saved = window.localStorage.getItem('trustkey-accent');
+      return saved === 'red' || saved === 'black' ? saved : 'blue';
+    } catch { return 'blue'; }
+  });
 
   useEffect(() => {
     try { window.localStorage.setItem('trustkey-theme', isLightTheme ? 'light' : 'dark'); } catch { /* Theme still works for this session. */ }
   }, [isLightTheme]);
+
+  useEffect(() => {
+    try { window.localStorage.setItem('trustkey-accent', accentColor); } catch { /* Accent still works for this session. */ }
+  }, [accentColor]);
 
   useEffect(() => {
     let mounted = true;
@@ -65,7 +75,7 @@ export default function App() {
   const isBusy = systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing';
 
   return (
-    <div className={"app-shell flex h-screen w-full overflow-hidden bg-[#080c14] font-sans text-slate-100 selection:bg-blue-500/30 selection:text-white " + (isLightTheme ? "theme-light" : "theme-dark")}>
+    <div className={"app-shell flex h-screen w-full overflow-hidden bg-[#080c14] font-sans text-slate-100 selection:bg-blue-500/30 selection:text-white " + (isLightTheme ? "theme-light" : "theme-dark") + " accent-" + accentColor}>
       <TopNavigation
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -80,6 +90,8 @@ export default function App() {
           isScanning={isBusy}
           isLightTheme={isLightTheme}
           onToggleTheme={() => setIsLightTheme((value) => !value)}
+          accentColor={accentColor}
+          onAccentChange={setAccentColor}
         />
 
         <main className="app-content min-h-0 flex-1 overflow-y-auto">
