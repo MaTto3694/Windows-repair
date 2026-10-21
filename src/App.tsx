@@ -28,20 +28,21 @@ export default function App() {
   const [logsCount, setLogsCount] = useState<number>(0);
 
   useEffect(() => {
+    let mounted = true;
     const initData = async () => {
-      const info = await fetchSystemInfo();
-      setSystemInfo(info);
-
-      const logsList = await fetchLogFiles();
-      setLogsCount(logsList.length);
+      try {
+        const info = await fetchSystemInfo();
+        if (!mounted) return;
+        setSystemInfo(info);
+        const logsList = await fetchLogFiles();
+        if (mounted) setLogsCount(logsList.length);
+      } catch (error) {
+        console.error('Could not load initial system data:', error);
+      }
     };
-
-    initData();
+    void initData();
+    return () => { mounted = false; };
   }, []);
-
-  const handleRestartAdmin = () => {
-    setIsAdminModalOpen(true);
-  };
 
   const handleConfirmAdminElevation = async () => {
     try {
@@ -54,87 +55,64 @@ export default function App() {
     }
   };
 
-  const handleTriggerAutoRepair = () => {
-    setActiveTab('autorepair');
-  };
-
-  const handleRunQuickScan = () => {
-    setActiveTab('scan');
-  };
+  const isBusy = systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing';
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 font-sans text-slate-100 selection:bg-blue-500 selection:text-white">
-      {/* Top Header Navbar */}
-      <Navbar
-        systemInfo={systemInfo}
-        onRestartAdmin={handleRestartAdmin}
-        onTriggerAutoRepair={handleTriggerAutoRepair}
-        isScanning={systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing'}
+    <div className="app-shell flex h-screen w-full overflow-hidden bg-[#080c14] font-sans text-slate-100 selection:bg-blue-500/30 selection:text-white">
+      <TopNavigation
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        logsCount={logsCount}
       />
 
-      {/* Grouped top navigation keeps every tool available without a permanent sidebar. */}
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-        <TopNavigation
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          logsCount={logsCount}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Navbar
+          systemInfo={systemInfo}
+          onRestartAdmin={() => setIsAdminModalOpen(true)}
+          onTriggerAutoRepair={() => setActiveTab('autorepair')}
+          isScanning={isBusy}
         />
 
-        <main className="flex-1 min-h-0 overflow-y-auto bg-slate-950 text-slate-100 p-2 sm:p-4">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              systemInfo={systemInfo}
-              onNavigate={setActiveTab}
-              onRunQuickScan={handleRunQuickScan}
-            />
-          )}
+        <main className="app-content min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto min-h-full w-full max-w-[1600px] p-3 sm:p-5 xl:p-7">
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                systemInfo={systemInfo}
+                onNavigate={setActiveTab}
+                onRunQuickScan={() => setActiveTab('scan')}
+              />
+            )}
 
-          {activeTab === 'scan' && <SystemScanView />}
+            {activeTab === 'scan' && <SystemScanView />}
+            {activeTab === 'dism' && <SystemRepairView />}
+            {activeTab === 'disk' && <DiskCheckView />}
+            {activeTab === 'network' && <NetworkRepairView />}
+            {activeTab === 'sharing' && <NetworkSharingView />}
+            {activeTab === 'services' && <ServicesView />}
+            {activeTab === 'startup' && <StartupView />}
 
-          {activeTab === 'dism' && <SystemRepairView />}
+            {activeTab === 'security' && (
+              <SecurityView
+                defenderStatus={systemInfo?.defenderStatus || {
+                  realTimeProtection: false,
+                  antivirusEnabled: false,
+                  signatureVersion: 'Unavailable',
+                  lastUpdate: 'Unavailable'
+                }}
+              />
+            )}
 
-          {activeTab === 'disk' && <DiskCheckView />}
-
-          {activeTab === 'network' && <NetworkRepairView />}
-
-          {activeTab === 'sharing' && <NetworkSharingView />}
-
-          {activeTab === 'services' && <ServicesView />}
-
-          {activeTab === 'startup' && <StartupView />}
-
-          {activeTab === 'security' && (
-            <SecurityView
-              defenderStatus={systemInfo?.defenderStatus || {
-                realTimeProtection: false,
-                antivirusEnabled: false,
-                signatureVersion: 'Unavailable',
-                lastUpdate: 'Unavailable'
-              }}
-            />
-          )}
-
-          {activeTab === 'activation' && <ActivationView />}
-
-          {activeTab === 'autorepair' && (
-            <AutoRepairView systemInfo={systemInfo} />
-          )}
-
-          {activeTab === 'console' && <ConsoleView />}
-
-          {activeTab === 'logs' && (
-            <LogsReportsView onRefreshLogsCount={setLogsCount} />
-          )}
-
-          {activeTab === 'builder' && <StandalonePackageView />}
-
-          {activeTab === 'settings' && <SettingsView />}
-
-          {activeTab === 'about' && <AboutView />}
+            {activeTab === 'activation' && <ActivationView />}
+            {activeTab === 'autorepair' && <AutoRepairView systemInfo={systemInfo} />}
+            {activeTab === 'console' && <ConsoleView />}
+            {activeTab === 'logs' && <LogsReportsView onRefreshLogsCount={setLogsCount} />}
+            {activeTab === 'builder' && <StandalonePackageView />}
+            {activeTab === 'settings' && <SettingsView />}
+            {activeTab === 'about' && <AboutView />}
+          </div>
         </main>
       </div>
 
-      {/* Administrator Elevation Modal */}
       <AdminModal
         isOpen={isAdminModalOpen}
         onClose={() => setIsAdminModalOpen(false)}
