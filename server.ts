@@ -569,7 +569,7 @@ app.post("/api/storage/monitor/start", async (req, res) => {
             } else {
               recordStorageActivity({ driveLetter, eventType: previous ? "modified" : "created", path: fullPath, sizeBytes: current.size, previousSizeBytes: previous?.size, deltaBytes: previous ? current.size - previous.size : undefined });
             }
-          } else if (eventType === "rename") {
+          } else if (error && eventType === "rename") {
             const previousSize = previous?.size;
             knownFiles.delete(key);
             recordStorageActivity({
