@@ -1,19 +1,22 @@
 import React from 'react';
-import { 
-  Monitor, 
-  Cpu, 
-  HardDrive, 
-  Shield, 
-  Wifi, 
-  Activity, 
-  Search, 
-  Wrench, 
-  Zap, 
-  Clock, 
-  CheckCircle2, 
+import {
+  Monitor,
+  Cpu,
+  HardDrive,
+  ShieldCheck,
+  Wifi,
+  Activity,
+  Search,
+  Wrench,
+  Zap,
+  Clock,
+  CheckCircle2,
   AlertTriangle,
-  FileCheck,
-  RefreshCw
+  FileText,
+  RefreshCw,
+  ArrowUpRight,
+  Network,
+  Gauge,
 } from 'lucide-react';
 import { SystemInfo, NavigationTab } from '../types';
 
@@ -23,6 +26,8 @@ interface DashboardViewProps {
   onRunQuickScan: () => void;
 }
 
+const formatMetric = (value: string) => value && value !== 'Unavailable' ? value : 'Not available';
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   systemInfo,
   onNavigate,
@@ -30,228 +35,278 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   if (!systemInfo) {
     return (
-      <div className="flex items-center justify-center h-full p-8 text-slate-400">
-        <RefreshCw className="w-6 h-6 animate-spin text-cyan-400 mr-2" />
-        <span>Loading system metrics...</span>
+      <div className="flex min-h-[55vh] items-center justify-center">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-5 py-4">
+          <RefreshCw className="h-5 w-5 animate-spin text-blue-400" />
+          <div>
+            <div className="text-sm font-semibold text-slate-200">Connecting to Windows</div>
+            <div className="mt-0.5 text-xs text-slate-500">Reading local system metrics…</div>
+          </div>
+        </div>
       </div>
     );
   }
 
+  const diskPercent = Math.max(0, Math.min(100, systemInfo.diskInfo.usagePercent || 0));
+  const diskIsCritical = diskPercent >= 90;
+  const diskIsWarning = diskPercent >= 75;
+  const ramPercent = Math.max(0, Math.min(100, systemInfo.ramUsagePercent || 0));
+  const diskColor = diskIsCritical ? 'bg-rose-400' : diskIsWarning ? 'bg-amber-400' : 'bg-blue-400';
+  const diskText = diskIsCritical ? 'text-rose-300' : diskIsWarning ? 'text-amber-300' : 'text-blue-300';
+  const defenderActive = systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled;
+  const healthLabel = systemInfo.systemHealth === 'Healthy' ? 'Looks good' : systemInfo.systemHealth === 'Critical' ? 'Needs attention' : systemInfo.systemHealth === 'Warning' ? 'Review recommended' : systemInfo.systemHealth;
+
+  const tools = [
+    {
+      id: 'scan' as NavigationTab,
+      title: 'System scan',
+      desc: 'Check Windows system files and identify common integrity issues.',
+      action: 'Open diagnostics',
+      icon: Search,
+      tone: 'blue',
+      tag: 'DIAGNOSTICS',
+    },
+    {
+      id: 'dism' as NavigationTab,
+      title: 'Windows repair',
+      desc: 'Inspect the component store and run built-in repair tools.',
+      action: 'Open repair tools',
+      icon: Wrench,
+      tone: 'violet',
+      tag: 'SYSTEM',
+    },
+    {
+      id: 'disk' as NavigationTab,
+      title: 'Storage analysis',
+      desc: 'Find large folders and files, review free space, and track changes.',
+      action: 'Analyze storage',
+      icon: HardDrive,
+      tone: 'cyan',
+      tag: 'DISK SPACE',
+    },
+    {
+      id: 'network' as NavigationTab,
+      title: 'Network tools',
+      desc: 'Run connectivity diagnostics and troubleshoot local networking.',
+      action: 'Open network tools',
+      icon: Network,
+      tone: 'emerald',
+      tag: 'CONNECTIVITY',
+    },
+  ];
+
+  const toneStyles: Record<string, { icon: string; border: string; hover: string }> = {
+    blue: { icon: 'bg-blue-500/10 text-blue-300 ring-blue-400/15', border: 'hover:border-blue-400/30', hover: 'group-hover:text-blue-200' },
+    violet: { icon: 'bg-violet-500/10 text-violet-300 ring-violet-400/15', border: 'hover:border-violet-400/30', hover: 'group-hover:text-violet-200' },
+    cyan: { icon: 'bg-cyan-500/10 text-cyan-300 ring-cyan-400/15', border: 'hover:border-cyan-400/30', hover: 'group-hover:text-cyan-200' },
+    emerald: { icon: 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/15', border: 'hover:border-emerald-400/30', hover: 'group-hover:text-emerald-200' },
+  };
+
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Hero Welcome Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 p-6 shadow-xl">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs font-semibold mb-3">
-              <Activity className="w-3.5 h-3.5" />
-              Windows System Diagnostics & Repair Hub
+    <div className="dashboard-page mx-auto max-w-[1400px] space-y-6">
+      <section className="dashboard-hero relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-[#111b2c] via-[#101827] to-[#0d1420] p-5 sm:p-7 lg:p-8">
+        <div className="pointer-events-none absolute -right-20 -top-32 h-80 w-80 rounded-full bg-blue-500/[0.08] blur-3xl" />
+        <div className="pointer-events-none absolute bottom-[-130px] right-[30%] h-56 w-56 rounded-full bg-cyan-400/[0.05] blur-3xl" />
+        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="max-w-2xl">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-blue-400/15 bg-blue-400/[0.07] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-blue-200">
+              <Activity className="h-3.5 w-3.5" />
+              Local diagnostics workspace
             </div>
-            <h2 className="text-2xl font-black text-slate-100 tracking-tight">
-              {systemInfo.osVersion}
+            <h2 className="text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl">
+              Keep your PC running <span className="text-blue-300">at its best.</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-xl leading-relaxed">
-              Automated image repair, resource protection verification, component store cleanup, and system log analysis using official Windows Command Line utilities.
+            <p className="mt-3 max-w-xl text-xs leading-6 text-slate-400 sm:text-sm">
+              A clear view of system health, storage, and repair tools—all in one place. Run diagnostics first, review the results, and choose what to fix.
             </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                onClick={onRunQuickScan}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-xs font-bold text-white shadow-lg shadow-blue-950/30 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              >
+                <Search className="h-4 w-4" />
+                Run system scan
+                <ArrowUpRight className="ml-1 h-3.5 w-3.5 opacity-70" />
+              </button>
+              <button
+                onClick={() => onNavigate('autorepair')}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/40 px-4 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              >
+                <Zap className="h-4 w-4 text-amber-300" />
+                Auto Repair
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={onRunQuickScan}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs transition-all flex items-center gap-2 shadow-sm"
-            >
-              <Search className="w-4 h-4 text-cyan-400" />
-              <span>Run Quick Scan</span>
-            </button>
-
-            <button
-              onClick={() => onNavigate('autorepair')}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 border border-cyan-300/30 transition-all flex items-center gap-2"
-            >
-              <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-              <span>🚀 Run Auto Repair</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Specs Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* OS & Build Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Windows Build</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
-              <Monitor className="w-4 h-4" />
+          <div className="relative w-full max-w-[300px] rounded-xl border border-slate-700/70 bg-[#0a111d]/75 p-4 backdrop-blur-sm lg:min-w-[255px]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">System status</div>
+              <span className={'h-2 w-2 rounded-full ' + (systemInfo.systemHealth === 'Healthy' ? 'bg-emerald-400' : systemInfo.systemHealth === 'Critical' ? 'bg-rose-400' : 'bg-amber-400')} />
             </div>
-          </div>
-          <div className="text-lg font-bold text-slate-100">{systemInfo.buildNumber}</div>
-          <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">
-              {systemInfo.architecture}
-            </span>
-            <span>Architecture</span>
-          </div>
-        </div>
-
-        {/* RAM Usage Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Physical Memory</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-              <Cpu className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-lg font-bold text-slate-100">{systemInfo.totalRam}</div>
-          <div className="mt-2">
-            <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-              <span>Usage ({systemInfo.ramUsagePercent}%)</span>
-              <span>Available: {systemInfo.availableRam}</span>
-            </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div 
-                className="bg-indigo-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${systemInfo.ramUsagePercent}%` }}
-              ></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Disk Drive C: Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">System Drive (C:)</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-              <HardDrive className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-lg font-bold text-slate-100">
-            {systemInfo.diskInfo.freeSpace} Free
-          </div>
-          <div className="mt-2">
-            <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-              <span>Total: {systemInfo.diskInfo.totalSpace}</span>
-              <span className="text-emerald-400 font-medium">{systemInfo.diskInfo.status}</span>
-            </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div 
-                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${systemInfo.diskInfo.usagePercent}%` }}
-              ></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Privileges & Connectivity */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Security & Network</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-              <Shield className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Administrator:</span>
-              <span className={`font-semibold ${systemInfo.isAdmin ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {systemInfo.isAdmin ? '🟢 Elevated' : '🔴 Standard User'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Internet Connection:</span>
-              <span className={`font-semibold flex items-center gap-1 ${systemInfo.internetStatus === 'Connected' ? 'text-emerald-400' : systemInfo.internetStatus === 'Limited' ? 'text-amber-400' : 'text-rose-400'}`}>
-                <Wifi className="w-3 h-3" />
-                {systemInfo.internetStatus}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Launch Operations Grid */}
-      <div>
-        <h3 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
-          <Wrench className="w-4 h-4 text-cyan-400" />
-          Primary Diagnostic & Repair Modules
-        </h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Quick Scan Card */}
-          <div 
-            onClick={() => onNavigate('scan')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-3 group-hover:scale-110 transition-transform">
-              <Search className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-cyan-300">
-              System File Checker (SFC)
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Execute <code className="text-cyan-400 bg-slate-950 px-1 py-0.5 rounded">sfc /verifyonly</code> and <code className="text-cyan-400 bg-slate-950 px-1 py-0.5 rounded">sfc /scannow</code> to verify system DLLs and repair protected file integrity.
+            <div className="mt-3 text-lg font-bold text-white">{healthLabel}</div>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+              {systemInfo.osVersion || 'Windows'} · Build {systemInfo.buildNumber || '—'}
             </p>
-            <div className="text-xs font-semibold text-cyan-400 flex items-center gap-1">
-              <span>Launch SFC Scanner →</span>
-            </div>
-          </div>
-
-          {/* DISM Repair Card */}
-          <div 
-            onClick={() => onNavigate('dism')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-blue-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-3 group-hover:scale-110 transition-transform">
-              <Wrench className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-blue-300">
-              DISM Image & Component Store
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Run <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">CheckHealth</code>, <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">ScanHealth</code>, and <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">RestoreHealth</code> to fix corrupted WinSxS store images.
-            </p>
-            <div className="text-xs font-semibold text-blue-400 flex items-center gap-1">
-              <span>Open DISM Repair →</span>
-            </div>
-          </div>
-
-          {/* Disk Check Card */}
-          <div 
-            onClick={() => onNavigate('disk')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-110 transition-transform">
-              <HardDrive className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-emerald-300">
-              Disk Check (CHKDSK)
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Perform online file system analysis <code className="text-emerald-400 bg-slate-950 px-1 py-0.5 rounded">chkdsk C: /scan</code> and safely schedule boot sector repair.
-            </p>
-            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
-              <span>Open Disk Diagnostics →</span>
+            <div className="mt-4 border-t border-slate-800 pt-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-500">Protection status</span>
+                <span className={defenderActive ? 'font-semibold text-emerald-300' : 'font-semibold text-amber-300'}>
+                  {defenderActive ? 'Active' : 'Check status'}
+                </span>
+              </div>
+              <button onClick={() => onNavigate('security')} className="mt-2 text-[11px] font-semibold text-blue-300 hover:text-blue-200">
+                Review protection <span aria-hidden="true">→</span>
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* System Status Summary Footer */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3">
-        <div className="flex items-center gap-2">
-          <Clock className="w-4 h-4 text-slate-500" />
-          <span>Last Scan Execution: <strong className="text-slate-200">{systemInfo.lastScan}</strong></span>
+      <section>
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-100">System snapshot</h3>
+            <p className="mt-1 text-[11px] text-slate-500">Key metrics from this computer</p>
+          </div>
+          <span className="hidden items-center gap-1.5 text-[10px] text-slate-600 sm:inline-flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            Local machine
+          </span>
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-slate-500">Protection Engine: <strong className={systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'text-emerald-400' : 'text-amber-400'}>{systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'Microsoft Defender Active' : 'Defender status unavailable or inactive'}</strong></span>
-          <button 
-            onClick={() => onNavigate('logs')}
-            className="text-cyan-400 hover:underline font-semibold"
-          >
-            View System Logs
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="metric-card rounded-xl border border-slate-800 bg-[#0d1420] p-4 transition-colors hover:border-slate-700">
+            <div className="flex items-start justify-between gap-3">
+              <div className="text-[11px] font-medium text-slate-500">Windows build</div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500/10 text-blue-300"><Monitor className="h-[17px] w-[17px]" /></div>
+            </div>
+            <div className="mt-3 text-xl font-bold tracking-tight text-slate-100">{formatMetric(systemInfo.buildNumber)}</div>
+            <div className="mt-1 text-[11px] text-slate-500">{formatMetric(systemInfo.architecture)} architecture</div>
+          </div>
+
+          <div className="metric-card rounded-xl border border-slate-800 bg-[#0d1420] p-4 transition-colors hover:border-slate-700">
+            <div className="flex items-start justify-between gap-3">
+              <div className="text-[11px] font-medium text-slate-500">Physical memory</div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-300"><Cpu className="h-[17px] w-[17px]" /></div>
+            </div>
+            <div className="mt-3 text-xl font-bold tracking-tight text-slate-100">{formatMetric(systemInfo.totalRam)}</div>
+            <div className="mt-1 text-[11px] text-slate-500">{formatMetric(systemInfo.availableRam)} available</div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full rounded-full bg-violet-400 transition-all duration-500" style={{ width: ramPercent + '%' }} />
+            </div>
+            <div className="mt-1.5 text-right text-[10px] font-semibold text-violet-300">{ramPercent}% used</div>
+          </div>
+
+          <button onClick={() => onNavigate('disk')} className="metric-card group rounded-xl border border-slate-800 bg-[#0d1420] p-4 text-left transition-colors hover:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+            <div className="flex items-start justify-between gap-3">
+              <div className="text-[11px] font-medium text-slate-500">System drive · C:</div>
+              <div className={'flex h-9 w-9 items-center justify-center rounded-lg ' + (diskIsCritical ? 'bg-rose-500/10 text-rose-300' : diskIsWarning ? 'bg-amber-500/10 text-amber-300' : 'bg-cyan-500/10 text-cyan-300')}><HardDrive className="h-[17px] w-[17px]" /></div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1.5">
+              <span className="text-xl font-bold tracking-tight text-slate-100">{formatMetric(systemInfo.diskInfo.freeSpace)}</span>
+              <span className="text-[10px] text-slate-500">free</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">of {formatMetric(systemInfo.diskInfo.totalSpace)}</div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800">
+              <div className={'h-full rounded-full transition-all duration-500 ' + diskColor} style={{ width: diskPercent + '%' }} />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px]">
+              <span className={diskText}>{diskPercent}% used</span>
+              <span className="text-slate-600 group-hover:text-slate-400">Analyze →</span>
+            </div>
           </button>
+
+          <div className="metric-card rounded-xl border border-slate-800 bg-[#0d1420] p-4 transition-colors hover:border-slate-700">
+            <div className="flex items-start justify-between gap-3">
+              <div className="text-[11px] font-medium text-slate-500">Connectivity</div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-300"><Wifi className="h-[17px] w-[17px]" /></div>
+            </div>
+            <div className="mt-3 text-xl font-bold tracking-tight text-slate-100">{systemInfo.internetStatus}</div>
+            <div className="mt-1 text-[11px] text-slate-500">Network reachability</div>
+            <button onClick={() => onNavigate('network')} className="mt-3 text-[11px] font-semibold text-blue-300 hover:text-blue-200">Troubleshoot network →</button>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {diskIsCritical && (
+        <button onClick={() => onNavigate('disk')} className="flex w-full items-start gap-3 rounded-xl border border-rose-400/20 bg-rose-500/[0.06] p-4 text-left transition hover:bg-rose-500/[0.09]">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-rose-200">Low disk space detected</span>
+            <span className="mt-1 block text-[11px] leading-5 text-rose-100/60">The system drive is over 90% full. Open Storage Analysis to review large folders and files before removing anything.</span>
+          </span>
+          <ArrowUpRight className="h-4 w-4 shrink-0 text-rose-300" />
+        </button>
+      )}
+
+      <section>
+        <div className="mb-3">
+          <h3 className="text-sm font-bold text-slate-100">Quick access</h3>
+          <p className="mt-1 text-[11px] text-slate-500">Jump straight to the tools you need most</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {tools.map((tool) => {
+            const Icon = tool.icon;
+            const tone = toneStyles[tool.tone];
+            return (
+              <button key={tool.id} onClick={() => onNavigate(tool.id)} className={'quick-tool group flex min-h-[174px] flex-col rounded-xl border border-slate-800 bg-[#0d1420] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#111a29] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ' + tone.border}>
+                <div className="flex w-full items-start justify-between gap-3">
+                  <span className={'flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ' + tone.icon}><Icon className="h-5 w-5" /></span>
+                  <ArrowUpRight className="h-4 w-4 text-slate-700 transition-colors group-hover:text-slate-300" />
+                </div>
+                <span className="mt-4 text-[9px] font-bold tracking-[0.16em] text-slate-600">{tool.tag}</span>
+                <span className={'mt-1 text-sm font-bold text-slate-100 transition-colors ' + tone.hover}>{tool.title}</span>
+                <span className="mt-1.5 text-[11px] leading-5 text-slate-500">{tool.desc}</span>
+                <span className="mt-auto pt-4 text-[10px] font-semibold text-slate-400">{tool.action} <span aria-hidden="true">→</span></span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="grid grid-cols-1 gap-3 xl:grid-cols-[1.1fr_0.9fr]">
+        <div className="rounded-xl border border-slate-800 bg-[#0d1420] p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+            <Gauge className="h-4 w-4 text-blue-300" />
+            <h3 className="text-xs font-bold text-slate-100">Readiness checks</h3>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">A quick glance at important local indicators</p>
+          <div className="mt-4 divide-y divide-slate-800/80">
+            <div className="flex items-center justify-between gap-3 py-3 first:pt-0">
+              <div className="flex min-w-0 items-center gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/70"><ShieldCheck className="h-4 w-4 text-slate-400" /></div><span className="text-[11px] text-slate-300">Administrator access</span></div>
+              <span className={'shrink-0 text-[10px] font-semibold ' + (systemInfo.isAdmin ? 'text-emerald-300' : 'text-amber-300')}>{systemInfo.isAdmin ? 'Available' : 'Not elevated'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3">
+              <div className="flex min-w-0 items-center gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/70"><ShieldCheck className="h-4 w-4 text-slate-400" /></div><span className="text-[11px] text-slate-300">Real-time protection</span></div>
+              <span className={'shrink-0 text-[10px] font-semibold ' + (defenderActive ? 'text-emerald-300' : 'text-amber-300')}>{defenderActive ? 'Reported active' : 'Review status'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3 last:pb-0">
+              <div className="flex min-w-0 items-center gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/70"><Wifi className="h-4 w-4 text-slate-400" /></div><span className="text-[11px] text-slate-300">Internet reachability</span></div>
+              <span className={'shrink-0 text-[10px] font-semibold ' + (systemInfo.internetStatus === 'Connected' ? 'text-emerald-300' : 'text-amber-300')}>{systemInfo.internetStatus}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#0d1420] p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+            <Clock className="h-4 w-4 text-slate-400" />
+            <h3 className="text-xs font-bold text-slate-100">Recent diagnostics</h3>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">Open your saved activity and repair logs</p>
+          <div className="mt-4 flex items-start gap-3 rounded-lg border border-slate-800/80 bg-slate-950/50 p-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300"><FileText className="h-4 w-4" /></div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold text-slate-200">Local system logs</div>
+              <div className="mt-1 break-words text-[10px] leading-4 text-slate-500">Last reported scan: {formatMetric(systemInfo.lastScan)}</div>
+            </div>
+            <button onClick={() => onNavigate('logs')} className="shrink-0 text-[10px] font-semibold text-blue-300 hover:text-blue-200">View logs →</button>
+          </div>
+          <div className="mt-3 flex items-start gap-2 text-[10px] leading-5 text-slate-600">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500/70" />
+            Run a scan before applying repair actions. This dashboard reports detected status; it does not itself repair Windows.
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
