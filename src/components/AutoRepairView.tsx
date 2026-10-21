@@ -29,34 +29,98 @@ export const AutoRepairView: React.FC<AutoRepairViewProps> = ({systemInfo}) => {
    if(!systemInfo?.isWindows){setError('Auto Repair requires the server to run on Windows.');return;}
    if(!systemInfo.isAdmin){setError('Administrator privileges are required. Run the server elevated.');return;}
    setError('');setReport(null);setSteps(initialSteps);setIsRunning(true);
+   const commands=[
+     'sfc /verifyonly',
+     'DISM /Online /Cleanup-Image /ScanHealth',
+     'DISM /Online /Cleanup-Image /RestoreHealth',
+     'sfc /scannow',
+     'chkdsk C: /scan',
+     'ipconfig /flushdns'
+   ];
    const results:{[key:string]:{success:boolean;stdout:string;stderr:string;exitCode:number}}={};
    let diagnosticsIndicateIssues=false;
+   let restorePointCreated=false;
    try{
-     for(let i=0;i<9;i++){
-       setCurrent(i);setStep(i,{status:'running'});
-       let out='', ok=true, code=0, err='';
+     // Steps 1-8 perform prerequisite checks and six real commands. Step 9 is report-only.
+     for(let i=0;i<initialSteps.length-1;i++){
+       setCurrent(i);setStep(i,{status:'running',logOutput:undefined});
+       let out='',ok=true,code=0,err='';
        try{
-         if(i===0){const r=await createRestorePoint();out=(r.stdout||'')+(r.stderr||'')||'Restore point created.';ok=true;}
-         else if(i===1){out='OS: '+systemInfo.osVersion+' | Build: '+systemInfo.buildNumber+' | Arch: '+systemInfo.architecture+' | Admin: '+systemInfo.isAdmin;}
-         else {const cmd=['sfc /verifyonly','DISM /Online /Cleanup-Image /ScanHealth','DISM /Online /Cleanup-Image /RestoreHealth','sfc /scannow','chkdsk C: /scan','ipconfig /flushdns'][i-2];const r=await executeWhitelistedCommand(cmd);out=r.stdout;err=r.stderr;code=r.exitCode;ok=r.success&&code===0;results[cmd]={success:r.success,stdout:r.stdout,stderr:r.stderr,exitCode:r.exitCode};
+         if(i===0){
+           const r=await createRestorePoint();
+           restorePointCreated=r.success===true;
+           code=restorePointCreated?0:(typeof r.exitCode==='number'?r.exitCode:1);
+           out=[r.message,r.stdout,r.stderr].filter((v)=>typeof v==='string'&&v.trim()).join('\n')||(restorePointCreated?'Restore point created.':'Restore point creation was not confirmed.');
+           ok=restorePointCreated;
+           if(!ok)err=r.error||'Windows did not confirm that a restore point was created.';
+         }else if(i===1){
+           out='OS: '+systemInfo.osVersion+' | Build: '+systemInfo.buildNumber+' | Arch: '+systemInfo.architecture+' | Admin: '+systemInfo.isAdmin;
+         }else{
+           const cmd=commands[i-2];
+           const r=await executeWhitelistedCommand(cmd);
+           out=r.stdout;err=r.stderr;code=r.exitCode;ok=r.success&&code===0;
+           results[cmd]={success:ok,stdout:r.stdout,stderr:r.stderr,exitCode:code};
            const low=(out+'\n'+err).toLowerCase();
-           if(i===2 || i===3 || i===4 || i===5) {
-             diagnosticsIndicateIssues = diagnosticsIndicateIssues || low.includes('corrupt') || low.includes('repairable') || low.includes('integrity violation');
-           }
+           const explicitlyClean=/no component store corruption detected|no corruption (?:was )?detected|did not find any integrity violations|no integrity violations found|windows resource protection did not find any integrity violations/.test(low);
+           if(!explicitlyClean&&/corrupt|repairable|integrity violation/.test(low))diagnosticsIndicateIssues=true;
+           if(!ok&&!err)err=r.error||('Command failed with exit code '+code+'.');
          }
        }catch(e){ok=false;err=String(e);out=err;code=1;}
-       setStep(i,{status:ok?'completed':'failed',logOutput:out||err});
-       if(!ok) throw new Error('Step '+(i+1)+' failed: '+err);
+       setStep(i,{status:ok?'completed':'failed',logOutput:out||err||('Exit code: '+code)});
+       // Do not run repairs without a confirmed restore point.
+       if(i===0&&!ok){
+         for(let pending=1;pending<initialSteps.length-1;pending++)setStep(pending,{status:'skipped',logOutput:'Skipped because restore point creation was not confirmed.'});
+         break;
+       }
      }
-     const issueSummary=diagnosticsIndicateIssues?'Issues were indicated by Windows output; exact counts are not determined.':'No issue count was determined from the available output.';
-     const sfc=(results['sfc /scannow']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
-     const dism=(results['DISM /Online /Cleanup-Image /RestoreHealth']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
-     const disk=(results['chkdsk C: /scan']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
-     const net=(results['ipconfig /flushdns']?.exitCode===0)?'Completed (exit code 0)':'Not verified';
-     const rep:RepairReportData={computerName:'Windows host',windowsVersion:systemInfo.osVersion,buildNumber:systemInfo.buildNumber,architecture:systemInfo.architecture,isAdmin:systemInfo.isAdmin,sfcStatus:sfc,dismStatus:dism,diskStatus:disk,networkStatus:net,problemsFound:diagnosticsIndicateIssues?'Indicated':'Not determined',problemsRepaired:'Not determined',problemsRemaining:'Not determined',recommendation:issueSummary+' Review the detailed command output and any failed steps.',timestamp:new Date().toLocaleString()};
-     setReport(rep);await createLogEntry({operation:'Auto_Repair_Wizard',command:'AUTO REPAIR 9-STEP WIZARD',exitCode:0,output:JSON.stringify(rep,null,2),errorOutput:'',result:'COMPLETED'});
-   }catch(e){setError(String(e));await createLogEntry({operation:'Auto_Repair_Wizard',command:'AUTO REPAIR 9-STEP WIZARD',exitCode:1,output:'',errorOutput:String(e),result:'FAILED'});}
-   finally{setIsRunning(false);setCurrent(-1);}
+
+     setCurrent(initialSteps.length-1);
+     setStep(initialSteps.length-1,{status:'running',logOutput:undefined});
+     const commandStatus=(command:string)=>{
+       const r=results[command];
+       if(!r)return 'Not run';
+       return r.success?'Completed (exit code 0)':'Failed (exit code '+r.exitCode+')';
+     };
+     const failures=Object.entries(results).filter(([,r])=>!r.success);
+     const anyFailure=!restorePointCreated||failures.length>0;
+     const sfcStatus='Verify: '+commandStatus('sfc /verifyonly')+'; Repair scan: '+commandStatus('sfc /scannow');
+     const dismStatus='Scan: '+commandStatus('DISM /Online /Cleanup-Image /ScanHealth')+'; Restore: '+commandStatus('DISM /Online /Cleanup-Image /RestoreHealth');
+     const rep:RepairReportData={
+       computerName:'Windows host',
+       windowsVersion:systemInfo.osVersion,
+       buildNumber:systemInfo.buildNumber,
+       architecture:systemInfo.architecture,
+       isAdmin:systemInfo.isAdmin,
+       sfcStatus,
+       dismStatus,
+       diskStatus:commandStatus('chkdsk C: /scan'),
+       networkStatus:commandStatus('ipconfig /flushdns'),
+       problemsFound:diagnosticsIndicateIssues?'Indicated by command output':'Not determined from output',
+       problemsRepaired:'Not determined',
+       problemsRemaining:'Not determined',
+       recommendation:!restorePointCreated
+         ?'Repair was stopped because Windows did not confirm creation of a restore point. Review the step output before retrying.'
+         :failures.length>0
+           ?'One or more commands failed. Review their exit codes and output; this run must not be treated as fully successful.'
+           :diagnosticsIndicateIssues
+             ?'Windows output indicated possible integrity issues. Review the detailed command output to determine the exact findings and repair outcome.'
+             :'Commands completed. Review detailed output; this tool does not infer an issue count from exit codes alone.',
+       timestamp:new Date().toLocaleString()
+     };
+     setReport(rep);
+     setStep(initialSteps.length-1,{status:'completed',logOutput:anyFailure?'Final report generated; one or more steps failed or were skipped.':'Final report generated from recorded command results.'});
+     await createLogEntry({
+       operation:'Auto_Repair_Wizard',
+       command:'AUTO REPAIR 9-STEP WIZARD',
+       exitCode:anyFailure?1:0,
+       output:JSON.stringify(rep,null,2),
+       errorOutput:failures.map(([cmd,r])=>cmd+': '+(r.stderr||('exit code '+r.exitCode))).join('\n'),
+       result:!restorePointCreated?'FAILED':failures.length>0?'PARTIAL':'COMPLETED'
+     });
+   }catch(e){
+     setError(String(e));
+     await createLogEntry({operation:'Auto_Repair_Wizard',command:'AUTO REPAIR 9-STEP WIZARD',exitCode:1,output:'',errorOutput:String(e),result:'FAILED'});
+   }finally{setIsRunning(false);setCurrent(-1);}
  };
 
  const reboot=async()=>{if(confirm('Restart Windows now?')){try{await restartWindows();setError('Windows restart scheduled in 5 seconds.');}catch(e){setError(String(e));}}};

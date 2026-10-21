@@ -96,6 +96,8 @@ const COMMANDS: Record<string, CommandSpec> = {
   "ping 127.0.0.1": { exe: "ping.exe", args: ["127.0.0.1"], admin: false }
 };
 const SERVICE_ALLOWLIST = new Set(["wuauserv","bits","WinDefend","RpcSs","msiserver","Dhcp","Dnscache"]);
+// Core networking and security services must not be stopped or restarted from this tool.
+const SERVICE_START_ONLY = new Set(["WinDefend","RpcSs","Dhcp","Dnscache"]);
 
 function writeLogFile(filename: string, content: string) {
   try { fs.appendFileSync(path.join(LOGS_DIR, filename), content + "\n", "utf8"); } catch (e) { console.error(e); }
@@ -134,6 +136,140 @@ function decodePowerShellRows(output: string, columnCount: number): string[][] {
   return output.split(/\r?\n/).map(line => line.trim()).filter(line => line.includes("|"))
     .map(line => line.split("|")).filter(parts => parts.length === columnCount)
     .map(parts => parts.map(decodePowerShellValue));
+}
+
+type StorageActivityType = "created" | "modified" | "deleted" | "renamed" | "space_change" | "monitor_warning";
+type StorageActivityRecord = {
+  id: string;
+  timestamp: string;
+  driveLetter: string;
+  eventType: StorageActivityType;
+  path: string;
+  sizeBytes?: number;
+  previousSizeBytes?: number;
+  deltaBytes?: number;
+  message?: string;
+};
+type StorageWatchedFile = { size: number; modifiedAt: number };
+type ActiveStorageMonitor = {
+  driveLetter: string;
+  startedAt: string;
+  watcher: fs.FSWatcher;
+  knownFiles: Map<string, StorageWatchedFile>;
+  lastSpaceCheck?: string;
+  freeBytes?: number;
+  totalBytes?: number;
+};
+
+const STORAGE_ACTIVITY_FILE = path.join(process.env.TRUSTKEY_APP_DATA || process.cwd(), "storage-activity.json");
+const STORAGE_ACTIVITY_LIMIT = 5000;
+const activeStorageMonitors = new Map<string, ActiveStorageMonitor>();
+let storageActivity: StorageActivityRecord[] = [];
+let storageActivitySaveTimer: NodeJS.Timeout | null = null;
+let storageSpacePoller: NodeJS.Timeout | null = null;
+let storageSpacePollRunning = false;
+
+try {
+  const persisted = JSON.parse(fs.readFileSync(STORAGE_ACTIVITY_FILE, "utf8"));
+  if (Array.isArray(persisted)) storageActivity = persisted.slice(-STORAGE_ACTIVITY_LIMIT);
+} catch { /* First run: no activity history yet. */ }
+
+function persistStorageActivitySoon() {
+  if (storageActivitySaveTimer) return;
+  storageActivitySaveTimer = setTimeout(() => {
+    storageActivitySaveTimer = null;
+    try {
+      fs.writeFileSync(STORAGE_ACTIVITY_FILE, JSON.stringify(storageActivity.slice(-STORAGE_ACTIVITY_LIMIT), null, 2), "utf8");
+    } catch (error) {
+      console.error("Could not persist storage activity history:", error);
+    }
+  }, 300);
+}
+
+function recordStorageActivity(entry: Omit<StorageActivityRecord, "id" | "timestamp">) {
+  const record: StorageActivityRecord = {
+    ...entry,
+    id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
+    timestamp: new Date().toISOString()
+  };
+  storageActivity.push(record);
+  if (storageActivity.length > STORAGE_ACTIVITY_LIMIT) storageActivity = storageActivity.slice(-STORAGE_ACTIVITY_LIMIT);
+  persistStorageActivitySoon();
+  return record;
+}
+
+async function readStorageDriveMetric(driveLetter: string): Promise<{ totalBytes: number; freeBytes: number }> {
+  const quotedDrive = psQuoteForStorage(driveLetter);
+  const script = "$d=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DeviceID -eq " + quotedDrive + " -and $_.DriveType -eq 3}|Select-Object -First 1;if(-not $d){throw 'Drive not found or not a fixed local disk.'};$values=@($d.Size,$d.FreeSpace);foreach($value in $values){[Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value)))}";
+  const fields = decodePowerShellValues((await runPowerShell(script, 15000)).stdout, 2);
+  const totalBytes = Number(fields[0]);
+  const freeBytes = Number(fields[1]);
+  if (!Number.isFinite(totalBytes) || !Number.isFinite(freeBytes) || totalBytes <= 0 || freeBytes < 0 || freeBytes > totalBytes) {
+    throw new Error("Windows returned invalid drive metrics.");
+  }
+  return { totalBytes, freeBytes };
+}
+
+function psQuoteForStorage(value: string) {
+  return "'" + value.replace(/'/g, "''") + "'";
+}
+
+async function pollWatchedStorageSpace() {
+  if (storageSpacePollRunning) return;
+  storageSpacePollRunning = true;
+  try {
+    for (const monitor of activeStorageMonitors.values()) {
+      try {
+        const metric = await readStorageDriveMetric(monitor.driveLetter);
+        const previousFree = monitor.freeBytes;
+        monitor.freeBytes = metric.freeBytes;
+        monitor.totalBytes = metric.totalBytes;
+        monitor.lastSpaceCheck = new Date().toISOString();
+        if (typeof previousFree === "number" && previousFree !== metric.freeBytes) {
+          const deltaBytes = previousFree - metric.freeBytes;
+          recordStorageActivity({
+            driveLetter: monitor.driveLetter,
+            eventType: "space_change",
+            path: "",
+            previousSizeBytes: previousFree,
+            sizeBytes: metric.freeBytes,
+            deltaBytes,
+            message: deltaBytes > 0
+              ? "Free space decreased by " + deltaBytes + " bytes since the previous check."
+              : "Free space increased by " + Math.abs(deltaBytes) + " bytes since the previous check."
+          });
+        }
+      } catch (error) {
+        recordStorageActivity({
+          driveLetter: monitor.driveLetter,
+          eventType: "monitor_warning",
+          path: "",
+          message: "Drive-space sampling failed: " + String(error)
+        });
+      }
+    }
+  } finally {
+    storageSpacePollRunning = false;
+  }
+}
+
+function stopStorageMonitor(driveLetter: string) {
+  const key = driveLetter.toUpperCase();
+  const monitor = activeStorageMonitors.get(key);
+  if (!monitor) return false;
+  try { monitor.watcher.close(); } catch {}
+  activeStorageMonitors.delete(key);
+  if (activeStorageMonitors.size === 0 && storageSpacePoller) {
+    clearInterval(storageSpacePoller);
+    storageSpacePoller = null;
+  }
+  recordStorageActivity({
+    driveLetter: key,
+    eventType: "monitor_warning",
+    path: "",
+    message: "Storage activity monitoring stopped. Changes while monitoring was off are not captured by this watcher."
+  });
+  return true;
 }
 
 function windowsRoot(): string {
@@ -237,6 +373,251 @@ async function readOfficeActivationStatus(): Promise<ActivationDetails> {
 function psQuote(value: string): string {
   return "'" + value.replace(/'/g, "''") + "'";
 }
+
+app.get("/api/storage/drives", async (_req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Local drive inventory requires a Windows host." });
+  }
+
+  try {
+    const ps = "$items=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DriveType -eq 3};foreach($d in $items){$values=@($d.DeviceID,$d.VolumeName,$d.FileSystem,$d.Size,$d.FreeSpace);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(($parts -join '|'))}";
+    const rows = decodePowerShellRows((await runPowerShell(ps, 30000)).stdout, 5);
+    const drives = rows.map((row) => {
+      const totalBytes = Number(row[3]);
+      const freeBytes = Number(row[4]);
+      if (!/^[A-Z]:$/i.test(row[0]) || !Number.isFinite(totalBytes) || !Number.isFinite(freeBytes) || totalBytes <= 0 || freeBytes < 0 || freeBytes > totalBytes) {
+        return null;
+      }
+      const usedBytes = totalBytes - freeBytes;
+      return {
+        driveLetter: row[0].toUpperCase(),
+        label: row[1] || "Local Disk",
+        fileSystem: row[2] || "Unknown",
+        totalBytes,
+        freeBytes,
+        usedBytes,
+        usagePercent: Math.round((usedBytes / totalBytes) * 100)
+      };
+    }).filter((drive) => drive !== null);
+    res.json({ success: true, data: { drives } });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.post("/api/storage/largest-files", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Storage analysis requires a Windows host." });
+  }
+
+  const rawDrive = typeof req.body?.driveLetter === "string" ? req.body.driveLetter.trim() : "";
+  const driveLetter = rawDrive.replace(/:$/, "").toUpperCase();
+  if (!/^[A-Z]$/.test(driveLetter)) {
+    return res.status(400).json({ success: false, error: "Select a valid local drive letter." });
+  }
+  // CI uses a short bounded scan to test the real PowerShell parser/output path safely.
+  const scanTestMode = process.env.TRUSTKEY_STORAGE_SCAN_TEST_MODE === "1";
+  const maxScanDirectories = scanTestMode ? 750 : 8000;
+  const maxScanFiles = scanTestMode ? 20000 : 150000;
+  const maxScanSeconds = scanTestMode ? 8 : 45;
+
+  try {
+    // Read-only inventory. Folder sizes include descendants, so rows overlap and must not be summed.
+    const ps = [
+      "$drive=" + psQuoteForStorage(driveLetter + ":") + ";",
+      "$disk=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DeviceID -eq $drive -and $_.DriveType -eq 3}|Select-Object -First 1;if(-not $disk){throw 'Selected drive is not a fixed local disk.'};",
+      "$root=$drive+[char]92;$stack=New-Object System.Collections.Stack;[void]$stack.Push($root);",
+      "$files=New-Object System.Collections.ArrayList;$folderSizes=@{};$dirs=0;$filesSeen=0;$limitReached=$false;$maxDirs=" + maxScanDirectories + ";$maxFiles=" + maxScanFiles + ";$maxSeconds=" + maxScanSeconds + ";$watch=[Diagnostics.Stopwatch]::StartNew();",
+      "while($stack.Count -gt 0){if($dirs -ge $maxDirs -or $filesSeen -ge $maxFiles -or $watch.Elapsed.TotalSeconds -ge $maxSeconds){$limitReached=$true;break};",
+      "$current=[string]$stack.Pop();$dirs++;$items=@(Get-ChildItem -LiteralPath $current -Force -ErrorAction SilentlyContinue);",
+      "foreach($item in $items){if($null -eq $item){continue};if(($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0){continue};",
+      "if($item.PSIsContainer){if($item.Name -ne 'System Volume Information' -and $item.Name -ne '$Recycle.Bin'){[void]$stack.Push($item.FullName)}}",
+      "else{if($null -eq $item.Length){continue};$filesSeen++;$length=[long]$item.Length;",
+      "[void]$files.Add((New-Object PSObject -Property @{Size=$length;FullName=$item.FullName;CreationTime=$item.CreationTime.ToString('o');LastWriteTime=$item.LastWriteTime.ToString('o')}));",
+      "$parent=[IO.Path]::GetDirectoryName($item.FullName);while($parent -and $parent.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){if($folderSizes.ContainsKey($parent)){$folderSizes[$parent]=[long]$folderSizes[$parent]+$length}else{$folderSizes[$parent]=$length};$parent=[IO.Path]::GetDirectoryName($parent)}",
+      "};if($filesSeen -ge $maxFiles){$limitReached=$true;break}}};",
+      "$watch.Stop();$duration=[math]::Round($watch.Elapsed.TotalSeconds,1);",
+      "[Console]::Out.WriteLine(('META|'+$dirs+'|'+$filesSeen+'|'+$limitReached+'|'+$duration));",
+      "foreach($entry in ($files|Sort-Object -Property Size -Descending|Select-Object -First 100)){$values=@([string]$entry.Size,$entry.FullName,$entry.CreationTime,$entry.LastWriteTime);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(('FILE|'+($parts -join '|')))};",
+      "foreach($entry in ($files|Sort-Object -Property CreationTime -Descending|Select-Object -First 50)){$values=@([string]$entry.Size,$entry.FullName,$entry.CreationTime,$entry.LastWriteTime);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(('RECENT|'+($parts -join '|')))};",
+      "$folders=New-Object System.Collections.ArrayList;foreach($entry in $folderSizes.GetEnumerator()){if($entry.Key -ne $root){[void]$folders.Add((New-Object PSObject -Property @{Size=[long]$entry.Value;FullName=[string]$entry.Key}))}};",
+      "foreach($entry in ($folders|Sort-Object -Property Size -Descending)){$values=@([string]$entry.Size,$entry.FullName);$parts=@();foreach($value in $values){$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(('FOLDER|'+($parts -join '|')))};",
+      "$bin=Join-Path $root '$Recycle.Bin';$recycleTotal=0;$recycleTruncated=$false;if(Test-Path -LiteralPath $bin){$sids=@(Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue|Where-Object{$_.PSIsContainer});$allRecycle=New-Object System.Collections.ArrayList;foreach($sid in $sids){$items=@(Get-ChildItem -LiteralPath $sid.FullName -Force -ErrorAction SilentlyContinue|Where-Object{-not $_.PSIsContainer -and $_.Name.StartsWith('$I')});foreach($mi in $items){[void]$allRecycle.Add($mi)}};$allRecycle=@($allRecycle|Sort-Object -Property LastWriteTime -Descending);$recycleTotal=$allRecycle.Count;$recycleTruncated=$recycleTotal -gt 100;$metaFiles=@($allRecycle|Select-Object -First 100);foreach($mi in $metaFiles){try{$bytes=[IO.File]::ReadAllBytes($mi.FullName);if($bytes.Length -lt 24){continue};$size=[BitConverter]::ToInt64($bytes,8);$ticks=[BitConverter]::ToInt64($bytes,16);$original=[Text.Encoding]::Unicode.GetString($bytes,24,$bytes.Length-24).Trim([char]0);$deleted=[DateTime]::FromFileTimeUtc($ticks).ToString('o');$values=@([string]$size,$original,$deleted);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(('RECYCLE|'+($parts -join '|')))}catch{}}};[Console]::Out.WriteLine(('RECYCLE_META|'+$recycleTotal+'|'+$recycleTruncated))"
+    ].join("");
+    const stdout = (await runPowerShell(ps, 75000)).stdout;
+    const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const metaLine = lines.find((line) => line.startsWith("META|"));
+    if (!metaLine) throw new Error("Storage scan returned no summary. Retry the scan or run the app elevated to read more folders.");
+    const meta = metaLine.split("|");
+    const parseFields = (line: string, prefix: string, count: number): string[] | null => {
+      const parts = line.split("|");
+      if (parts.length !== count + 1 || parts[0] !== prefix) return null;
+      return parts.slice(1).map(decodePowerShellValue);
+    };
+    const parseFile = (line: string, prefix: string) => {
+      const values = parseFields(line, prefix, 4);
+      if (!values) return null;
+      const sizeBytes = Number(values[0]);
+      if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null;
+      return { sizeBytes, path: values[1], createdAt: values[2], lastModified: values[3] };
+    };
+    const files = lines.filter((line) => line.startsWith("FILE|")).map((line) => parseFile(line, "FILE")).filter((item) => item !== null);
+    const recentFiles = lines.filter((line) => line.startsWith("RECENT|")).map((line) => parseFile(line, "RECENT")).filter((item) => item !== null);
+    const folders = lines.filter((line) => line.startsWith("FOLDER|")).map((line) => {
+      const values = parseFields(line, "FOLDER", 2);
+      if (!values) return null;
+      const sizeBytes = Number(values[0]);
+      return Number.isFinite(sizeBytes) && sizeBytes >= 0 ? { sizeBytes, path: values[1] } : null;
+    }).filter((item) => item !== null);
+    const recycleBinItems = lines.filter((line) => line.startsWith("RECYCLE|")).map((line) => {
+      const values = parseFields(line, "RECYCLE", 3);
+      if (!values) return null;
+      const sizeBytes = Number(values[0]);
+      if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null;
+      return { sizeBytes, path: values[1], name: path.win32.basename(values[1]) || values[1], deletedAt: values[2] };
+    }).filter((item) => item !== null);
+    const monitor = activeStorageMonitors.get(driveLetter + ":");
+    res.json({
+      success: true,
+      data: {
+        driveLetter: driveLetter + ":",
+        scannedDirectories: Number(meta[1]) || 0,
+        scannedFiles: Number(meta[2]) || 0,
+        truncated: meta[3] === "True" || meta[3] === "true",
+        durationSeconds: Number(meta[4]) || 0,
+        files,
+        recentFiles,
+        folders,
+        recycleBinItems,
+        recycleBinCount: Number((lines.find((line) => line.startsWith("RECYCLE_META|")) || "RECYCLE_META|0|false").split("|")[1]) || 0,
+        recycleBinTruncated: ((lines.find((line) => line.startsWith("RECYCLE_META|")) || "RECYCLE_META|0|false").split("|")[2] || "").toLowerCase() === "true",
+        recycleBinKnownBytes: recycleBinItems.reduce((total, item) => total + item.sizeBytes, 0),
+        monitor: monitor ? {
+          driveLetter: monitor.driveLetter,
+          running: true,
+          startedAt: monitor.startedAt,
+          lastSpaceCheck: monitor.lastSpaceCheck,
+          freeBytes: monitor.freeBytes,
+          totalBytes: monitor.totalBytes
+        } : { driveLetter: driveLetter + ":", running: false }
+      }
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.get("/api/storage/monitor/status", (_req, res) => {
+  const monitors = Array.from(activeStorageMonitors.values()).map((monitor) => ({
+    driveLetter: monitor.driveLetter,
+    running: true,
+    startedAt: monitor.startedAt,
+    lastSpaceCheck: monitor.lastSpaceCheck,
+    freeBytes: monitor.freeBytes,
+    totalBytes: monitor.totalBytes
+  }));
+  res.json({ success: true, data: { monitors } });
+});
+
+app.get("/api/storage/activity", (req, res) => {
+  const rawDrive = typeof req.query.driveLetter === "string" ? req.query.driveLetter.trim() : "";
+  const driveLetter = rawDrive ? rawDrive.replace(/:$/, "").toUpperCase() + ":" : "";
+  if (driveLetter && !/^[A-Z]:$/.test(driveLetter)) {
+    return res.status(400).json({ success: false, error: "Select a valid drive letter." });
+  }
+  const limitRaw = Number(req.query.limit || 250);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(1000, Math.floor(limitRaw))) : 250;
+  const events = storageActivity.filter((event) => !driveLetter || event.driveLetter === driveLetter).slice(-limit).reverse();
+  res.json({ success: true, data: { events, totalRetained: storageActivity.length } });
+});
+
+app.post("/api/storage/monitor/start", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Storage monitoring requires a Windows host." });
+  }
+  const rawDrive = typeof req.body?.driveLetter === "string" ? req.body.driveLetter.trim() : "";
+  const letter = rawDrive.replace(/:$/, "").toUpperCase();
+  if (!/^[A-Z]$/.test(letter)) return res.status(400).json({ success: false, error: "Select a valid drive letter." });
+  const driveLetter = letter + ":";
+  if (activeStorageMonitors.has(driveLetter)) return res.json({ success: true, message: "Monitoring is already running.", data: { driveLetter, running: true } });
+
+  try {
+    const root = driveLetter + "\\";
+    const metric = await readStorageDriveMetric(driveLetter);
+    const knownFiles = new Map<string, StorageWatchedFile>();
+    const watcher = fs.watch(root, { recursive: true }, (eventType, filename) => {
+      if (!filename) {
+        recordStorageActivity({ driveLetter, eventType: "monitor_warning", path: "", message: "Windows emitted a filesystem event without a filename; a quick rescan is recommended." });
+        return;
+      }
+      const relativePath = filename.toString();
+      const fullPath = path.win32.resolve(root, relativePath);
+      if (!fullPath.toLowerCase().startsWith(root.toLowerCase())) return;
+      setTimeout(() => {
+        fs.stat(fullPath, (error, stats) => {
+          const key = fullPath.toLowerCase();
+          const previous = knownFiles.get(key);
+          if (!error && stats.isFile()) {
+            const current = { size: stats.size, modifiedAt: stats.mtimeMs };
+            knownFiles.set(key, current);
+            if (eventType === "change") {
+              if (!previous || previous.size !== current.size || previous.modifiedAt !== current.modifiedAt) {
+                recordStorageActivity({
+                  driveLetter,
+                  eventType: "modified",
+                  path: fullPath,
+                  sizeBytes: current.size,
+                  previousSizeBytes: previous?.size,
+                  deltaBytes: previous ? current.size - previous.size : undefined,
+                  message: previous ? "File changed; size delta is compared with the last observed event, not its original size." : "File changed; previous size was not known when monitoring began."
+                });
+              }
+            } else {
+              recordStorageActivity({ driveLetter, eventType: previous ? "modified" : "created", path: fullPath, sizeBytes: current.size, previousSizeBytes: previous?.size, deltaBytes: previous ? current.size - previous.size : undefined });
+            }
+          } else if (error && eventType === "rename") {
+            const previousSize = previous?.size;
+            knownFiles.delete(key);
+            recordStorageActivity({
+              driveLetter,
+              eventType: "deleted",
+              path: fullPath,
+              sizeBytes: previousSize,
+              message: previousSize === undefined ? "A file disappeared or was renamed. Exact deleted size was not known to the watcher." : "A monitored path disappeared or was renamed."
+            });
+          }
+        });
+      }, 200);
+    });
+    const monitor: ActiveStorageMonitor = {
+      driveLetter,
+      startedAt: new Date().toISOString(),
+      watcher,
+      knownFiles,
+      freeBytes: metric.freeBytes,
+      totalBytes: metric.totalBytes,
+      lastSpaceCheck: new Date().toISOString()
+    };
+    watcher.on("error", (error) => {
+      recordStorageActivity({ driveLetter, eventType: "monitor_warning", path: "", message: "Filesystem watcher error: " + error.message + ". Monitoring may need to be restarted." });
+      stopStorageMonitor(driveLetter);
+    });
+    activeStorageMonitors.set(driveLetter, monitor);
+    recordStorageActivity({ driveLetter, eventType: "monitor_warning", path: "", message: "Storage monitoring started. The log only covers changes observed after this time; filesystem events can be dropped during heavy activity." });
+    if (!storageSpacePoller) storageSpacePoller = setInterval(() => { void pollWatchedStorageSpace(); }, 60000);
+    res.json({ success: true, message: "Storage activity monitoring started.", data: { driveLetter, running: true, startedAt: monitor.startedAt } });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.message || String(e) });
+  }
+});
+
+app.post("/api/storage/monitor/stop", (req, res) => {
+  const rawDrive = typeof req.body?.driveLetter === "string" ? req.body.driveLetter.trim() : "";
+  const letter = rawDrive.replace(/:$/, "").toUpperCase();
+  if (!/^[A-Z]$/.test(letter)) return res.status(400).json({ success: false, error: "Select a valid drive letter." });
+  const stopped = stopStorageMonitor(letter + ":");
+  res.json({ success: true, stopped, message: stopped ? "Storage activity monitoring stopped." : "Monitoring was not running for that drive." });
+});
 
 app.get("/api/system/info", async (_req, res) => {
   if (process.platform !== "win32") {
@@ -595,8 +976,16 @@ app.get("/api/services", async (_req, res) => {
 });
 
 app.post("/api/services/action",async(req,res)=>{
-  const name=String(req.body?.name||""),action=String(req.body?.action||"");if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
-  try{const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";await runPowerShell(ps,120000);const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
+  const name=String(req.body?.name||""),action=String(req.body?.action||"");
+  if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});
+  if(SERVICE_START_ONLY.has(name)&&action!=="Start")return res.status(403).json({success:false,error:"This is a protected Windows service. Only Start is permitted through this tool."});
+  if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
+  try{
+    const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";
+    await runPowerShell(ps,120000);
+    const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();
+    res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});
+  }catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
 });
 
 app.get("/api/startup", async (_req, res) => {

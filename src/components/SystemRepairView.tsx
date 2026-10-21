@@ -32,25 +32,52 @@ export const SystemRepairView: React.FC = () => {
     setProgress(0);
     setTerminalOutput('Step 1/2: Executing DISM /CheckHealth...\n');
 
-    let result = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /CheckHealth');
-    let log = `--- DISM CHECKHEALTH OUTPUT ---\n${result.stdout}\n\nStep 2/2: Executing DISM /ScanHealth...\n`;
-    setTerminalOutput(log);
-    setProgress(50);
+    try {
+      const checkResult = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /CheckHealth');
+      let log = '--- DISM CHECKHEALTH OUTPUT ---\n' + checkResult.stdout + (checkResult.stderr ? '\nSTDERR:\n' + checkResult.stderr : '') + '\n\nStep 2/2: Executing DISM /ScanHealth...\n';
+      setTerminalOutput(log);
+      setProgress(50);
 
-    result = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /ScanHealth');
-    log += `--- DISM SCANHEALTH OUTPUT ---\n${result.stdout}\n`;
-    setTerminalOutput(log);
-    setProgress(100);
-    setActiveAction(null);
+      const scanResult = await executeWhitelistedCommand('DISM /Online /Cleanup-Image /ScanHealth');
+      log += '--- DISM SCANHEALTH OUTPUT ---\n' + scanResult.stdout + (scanResult.stderr ? '\nSTDERR:\n' + scanResult.stderr : '') + '\n';
+      setTerminalOutput(log);
+      setProgress(100);
 
-    await createLogEntry({
-      operation: 'DISM_Health_Check',
-      command: 'DISM CheckHealth & ScanHealth',
-      exitCode: result.exitCode,
-      output: log,
-      errorOutput: result.stderr,
-      result: result.exitCode === 0 ? 'HEALTHY' : 'CORRUPTION_DETECTED'
-    });
+      const output = (checkResult.stdout + '\n' + checkResult.stderr + '\n' + scanResult.stdout + '\n' + scanResult.stderr).toLowerCase();
+      const checksSucceeded = checkResult.success && checkResult.exitCode === 0 && scanResult.success && scanResult.exitCode === 0;
+      const cleanSignal = /no component store corruption detected|no corruption (?:was )?detected/.test(output);
+      const explicitRepairableSignal = /the component store is repairable|the component store is not repairable|the component store cannot be repaired|repairable corruption/.test(output);
+      const corruptionSignal = explicitRepairableSignal || (!cleanSignal && /corruption (?:was|has been) detected/.test(output));
+      const resultState = corruptionSignal
+        ? 'CORRUPTION_INDICATED'
+        : checksSucceeded && cleanSignal
+          ? 'HEALTHY'
+          : !checksSucceeded
+            ? 'DIAGNOSTIC_FAILED'
+            : 'INCONCLUSIVE';
+
+      await createLogEntry({
+        operation: 'DISM_Health_Check',
+        command: 'DISM CheckHealth & ScanHealth',
+        exitCode: checksSucceeded ? 0 : (scanResult.exitCode || checkResult.exitCode || 1),
+        output: log,
+        errorOutput: [checkResult.stderr, scanResult.stderr].filter(Boolean).join('\n'),
+        result: resultState
+      });
+    } catch (error) {
+      const message = String(error);
+      setTerminalOutput((current) => current + '\nDISM diagnostic failed: ' + message);
+      await createLogEntry({
+        operation: 'DISM_Health_Check',
+        command: 'DISM CheckHealth & ScanHealth',
+        exitCode: 1,
+        output: message,
+        errorOutput: message,
+        result: 'DIAGNOSTIC_FAILED'
+      });
+    } finally {
+      setActiveAction(null);
+    }
   };
 
   // [4] DISM Repair
@@ -60,34 +87,55 @@ export const SystemRepairView: React.FC = () => {
 
     const baseCmd = 'DISM /Online /Cleanup-Image /RestoreHealth';
     const customSource = customSourceEnabled && repairSourcePath.trim() ? repairSourcePath.trim() : undefined;
-    setTerminalOutput(`Executing ${baseCmd}${customSource ? ` (Custom Source: ${customSource})` : ''}...\nThis operation can take 5-15 minutes.\n`);
+    setTerminalOutput('Executing ' + baseCmd + (customSource ? ' (Custom Source: ' + customSource + ')' : '') + '...\nThis operation can take 5-15 minutes.\n');
 
     const interval = setInterval(() => {
       setProgress((prev) => (prev >= 90 ? 90 : prev + 10));
     }, 800);
 
-    const result = await executeWhitelistedCommand(baseCmd, customSource);
-    clearInterval(interval);
-    setProgress(75);
+    try {
+      const dismResult = await executeWhitelistedCommand(baseCmd, customSource);
+      setProgress(75);
 
-    let log = `--- DISM RESTOREHEALTH OUTPUT ---\n${result.stdout}\n\nExecuting follow-up sfc /scannow to confirm file integrity...\n`;
-    setTerminalOutput(log);
+      let log = '--- DISM RESTOREHEALTH OUTPUT ---\n' + dismResult.stdout + (dismResult.stderr ? '\nSTDERR:\n' + dismResult.stderr : '') + '\n\nExecuting follow-up sfc /scannow to confirm file integrity...\n';
+      setTerminalOutput(log);
 
-    const sfcResult = await executeWhitelistedCommand('sfc /scannow');
-    log += `--- SFC FOLLOW-UP OUTPUT ---\n${sfcResult.stdout}\n`;
-    
-    setTerminalOutput(log);
-    setProgress(100);
-    setActiveAction(null);
+      const sfcResult = await executeWhitelistedCommand('sfc /scannow');
+      log += '--- SFC FOLLOW-UP OUTPUT ---\n' + sfcResult.stdout + (sfcResult.stderr ? '\nSTDERR:\n' + sfcResult.stderr : '') + '\n';
+      setTerminalOutput(log);
 
-    await createLogEntry({
-      operation: 'DISM_RestoreHealth_SFC',
-      command: baseCmd + (customSource ? ` (Custom Source: ${customSource})` : ''),
-      exitCode: sfcResult.exitCode,
-      output: log,
-      errorOutput: result.stderr,
-      result: sfcResult.exitCode === 0 ? 'REPAIRED_SUCCESSFULLY' : 'REPAIR_FAILED'
-    });
+      const dismSucceeded = dismResult.success && dismResult.exitCode === 0;
+      const sfcSucceeded = sfcResult.success && sfcResult.exitCode === 0;
+      const operationResult = !dismSucceeded
+        ? 'DISM_REPAIR_FAILED'
+        : sfcSucceeded
+          ? 'DISM_AND_SFC_COMPLETED'
+          : 'DISM_COMPLETED_SFC_FAILED';
+
+      await createLogEntry({
+        operation: 'DISM_RestoreHealth_SFC',
+        command: baseCmd + (customSource ? ' (Custom Source: ' + customSource + ')' : ''),
+        exitCode: !dismSucceeded ? dismResult.exitCode : sfcResult.exitCode,
+        output: log,
+        errorOutput: [dismResult.stderr, sfcResult.stderr].filter(Boolean).join('\n'),
+        result: operationResult
+      });
+    } catch (error) {
+      const message = String(error);
+      setTerminalOutput((current) => current + '\nRepair operation failed: ' + message);
+      await createLogEntry({
+        operation: 'DISM_RestoreHealth_SFC',
+        command: baseCmd,
+        exitCode: 1,
+        output: message,
+        errorOutput: message,
+        result: 'REPAIR_FAILED'
+      });
+    } finally {
+      clearInterval(interval);
+      setProgress(100);
+      setActiveAction(null);
+    }
   };
 
   // [5] Component Store Repair
@@ -109,8 +157,8 @@ export const SystemRepairView: React.FC = () => {
     setProgress(100);
     setActiveAction(null);
 
-    const analysisText = result.stdout || '';
-    const cleanupSucceeded = result.exitCode === 0;
+    const analysisText = analysis.stdout || '';
+    const cleanupSucceeded = cleanup.success && cleanup.exitCode === 0;
     const sizeMatch = analysisText.match(/Actual Size of Component Store\s*:\s*([^\r\n]+)/i);
     const reclaimMatch = analysisText.match(/Number of Reclaimable Packages\s*:\s*([^\r\n]+)/i);
     const recommendedMatch = analysisText.match(/Component Store Cleanup Recommended\s*:\s*([^\r\n]+)/i);

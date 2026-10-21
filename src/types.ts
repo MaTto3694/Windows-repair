@@ -8,6 +8,72 @@ export interface DiskInfo {
   status: string;
 }
 
+export interface StorageDrive {
+  driveLetter: string;
+  label: string;
+  fileSystem: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usagePercent: number;
+}
+
+export interface LargeStorageFile {
+  path: string;
+  sizeBytes: number;
+  createdAt: string;
+  lastModified: string;
+}
+
+export interface StorageFolderUsage {
+  path: string;
+  sizeBytes: number;
+}
+
+export interface StorageRecycleItem {
+  path: string;
+  name: string;
+  sizeBytes: number;
+  deletedAt: string;
+}
+
+export interface StorageActivityEntry {
+  id: string;
+  timestamp: string;
+  driveLetter: string;
+  eventType: 'created' | 'modified' | 'deleted' | 'renamed' | 'space_change' | 'monitor_warning';
+  path: string;
+  sizeBytes?: number;
+  previousSizeBytes?: number;
+  deltaBytes?: number;
+  message?: string;
+}
+
+export interface StorageMonitorStatus {
+  driveLetter: string;
+  running: boolean;
+  startedAt?: string;
+  lastSpaceCheck?: string;
+  freeBytes?: number;
+  totalBytes?: number;
+}
+
+export interface StorageScanResult {
+  driveLetter: string;
+  scannedDirectories: number;
+  scannedFiles: number;
+  durationSeconds: number;
+  truncated: boolean;
+  files: LargeStorageFile[];
+  folders: StorageFolderUsage[];
+  recentFiles: LargeStorageFile[];
+  recycleBinItems: StorageRecycleItem[];
+  recycleBinCount: number;
+  recycleBinTruncated: boolean;
+  recycleBinKnownBytes: number;
+  monitor: StorageMonitorStatus;
+}
+
 export interface DefenderStatus {
   realTimeProtection: boolean;
   antivirusEnabled: boolean;
