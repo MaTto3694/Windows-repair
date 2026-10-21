@@ -10,8 +10,8 @@ import {
   Clock,
   Search
 } from 'lucide-react';
-import { executeWhitelistedCommand, createLogEntry, fetchStorageDrives, scanLargestFiles } from '../services/api';
-import { StorageDrive, StorageScanResult } from '../types';
+import { executeWhitelistedCommand, createLogEntry, fetchStorageDrives, scanLargestFiles, fetchStorageMonitorStatus, startStorageMonitor, stopStorageMonitor, fetchStorageActivity } from '../services/api';
+import { StorageDrive, StorageScanResult, StorageActivityEntry, StorageMonitorStatus } from '../types';
 import { ConfirmationModal } from './ConfirmationModal';
 
 export const DiskCheckView: React.FC = () => {
@@ -25,6 +25,52 @@ export const DiskCheckView: React.FC = () => {
   const [storageScanning, setStorageScanning] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [storageScan, setStorageScan] = useState<StorageScanResult | null>(null);
+  const [storageMonitors, setStorageMonitors] = useState<StorageMonitorStatus[]>([]);
+  const [storageActivity, setStorageActivity] = useState<StorageActivityEntry[]>([]);
+  const [monitorActionBusy, setMonitorActionBusy] = useState(false);
+
+  const loadStorageActivity = async (driveLetter: string) => {
+    if (!driveLetter) return;
+    try {
+      const [monitors, events] = await Promise.all([
+        fetchStorageMonitorStatus(),
+        fetchStorageActivity(driveLetter, 150)
+      ]);
+      setStorageMonitors(monitors);
+      setStorageActivity(events);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const toggleStorageMonitor = async () => {
+    if (!selectedStorageDrive) return;
+    setMonitorActionBusy(true);
+    setStorageError('');
+    try {
+      const monitoring = storageMonitors.some((monitor) => monitor.driveLetter === selectedStorageDrive && monitor.running);
+      if (monitoring) {
+        await stopStorageMonitor(selectedStorageDrive);
+      } else {
+        await startStorageMonitor(selectedStorageDrive);
+      }
+      await loadStorageActivity(selectedStorageDrive);
+      if (monitoring) await loadStorageDrives();
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setMonitorActionBusy(false);
+    }
+  };
+
+  const formatActivityType = (event: StorageActivityEntry): string => {
+    if (event.eventType === 'space_change') return (event.deltaBytes || 0) > 0 ? 'Space used' : 'Space freed';
+    if (event.eventType === 'monitor_warning') return 'Monitor notice';
+    if (event.eventType === 'created') return 'File created';
+    if (event.eventType === 'modified') return 'File changed';
+    if (event.eventType === 'deleted') return 'File deleted / moved';
+    return 'Path changed';
+  };
 
   const formatStorageBytes = (bytes: number): string => {
     if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -55,6 +101,10 @@ export const DiskCheckView: React.FC = () => {
   };
 
   useEffect(() => { void loadStorageDrives(); }, []);
+
+  useEffect(() => {
+    if (selectedStorageDrive) void loadStorageActivity(selectedStorageDrive);
+  }, [selectedStorageDrive]);
 
   const runLargestFileScan = async () => {
     if (!selectedStorageDrive) return;
