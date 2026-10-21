@@ -18,6 +18,8 @@ interface NavbarProps {
   isScanning: boolean;
   isLightTheme: boolean;
   onToggleTheme: () => void;
+  accentColor: 'blue' | 'red' | 'black';
+  onAccentChange: (color: 'blue' | 'red' | 'black') => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,7 +28,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTriggerAutoRepair,
   isScanning,
   isLightTheme,
-  onToggleTheme
+  onToggleTheme,
+  accentColor,
+  onAccentChange
 }) => {
   const statusStyles: Record<SystemStatusState, string> = {
     Healthy: 'border-emerald-400/20 bg-emerald-400/8 text-emerald-300',
@@ -79,6 +83,25 @@ export const Navbar: React.FC<NavbarProps> = ({
           {isLightTheme ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           <span className="hidden sm:inline">{isLightTheme ? 'Dark' : 'Light'} mode</span>
         </button>
+
+        <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/50 px-2 py-1.5 sm:flex" role="group" aria-label="Accent color">
+          {([
+            { id: 'blue' as const, label: 'Blue', color: '#2563eb' },
+            { id: 'red' as const, label: 'Red', color: '#b4232c' },
+            { id: 'black' as const, label: 'Graphite', color: '#374151' },
+          ]).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onAccentChange(option.id)}
+              aria-label={option.label + ' accent'}
+              aria-pressed={accentColor === option.id}
+              title={option.label + ' accent'}
+              className={'h-5 w-5 rounded-full border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ' + (accentColor === option.id ? 'border-white scale-110' : 'border-transparent opacity-75 hover:opacity-100')}
+              style={{ backgroundColor: option.color }}
+            />
+          ))}
+        </div>
         {systemInfo && (
           systemInfo.isAdmin ? (
             <div className="hidden items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 md:flex">
