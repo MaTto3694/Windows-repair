@@ -74,7 +74,7 @@ export default function App() {
         />
 
         <main className="app-content min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto min-h-full w-full max-w-[1600px] p-3 sm:p-5 xl:p-7">
+          <div className={"mx-auto min-h-full w-full max-w-[1600px] " + (activeTab === "dashboard" ? "p-3 sm:p-5 xl:p-7" : "")}>
             {activeTab === 'dashboard' && (
               <DashboardView
                 systemInfo={systemInfo}
