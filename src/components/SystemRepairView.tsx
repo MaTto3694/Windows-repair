@@ -45,8 +45,9 @@ export const SystemRepairView: React.FC = () => {
 
       const output = (checkResult.stdout + '\n' + checkResult.stderr + '\n' + scanResult.stdout + '\n' + scanResult.stderr).toLowerCase();
       const checksSucceeded = checkResult.success && checkResult.exitCode === 0 && scanResult.success && scanResult.exitCode === 0;
-      const corruptionSignal = /the component store is repairable|the component store is not repairable|the component store cannot be repaired|corruption was detected|corruption has been detected|repairable corruption/.test(output);
       const cleanSignal = /no component store corruption detected|no corruption (?:was )?detected/.test(output);
+      const explicitRepairableSignal = /the component store is repairable|the component store is not repairable|the component store cannot be repaired|repairable corruption/.test(output);
+      const corruptionSignal = explicitRepairableSignal || (!cleanSignal && /corruption (?:was|has been) detected/.test(output));
       const resultState = corruptionSignal
         ? 'CORRUPTION_INDICATED'
         : checksSucceeded && cleanSignal
