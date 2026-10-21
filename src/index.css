@@ -217,3 +217,43 @@
 .theme-light .app-shell button:focus-visible {
   outline-color: #2563eb;
 }
+
+
+/* User-selectable primary accent: blue (default), red, or black/charcoal. */
+.accent-red [class*="bg-blue-600"] { background-color: #b4232c !important; }
+.accent-red [class*="bg-blue-500/"] { background-color: rgba(180, 35, 44, 0.13) !important; }
+.accent-red [class*="text-blue-"] { color: #ef7379 !important; }
+.accent-red [class*="border-blue-"] { border-color: rgba(220, 65, 72, 0.52) !important; }
+.accent-red [class*="ring-blue-"] { --tw-ring-color: #b4232c !important; }
+.accent-red [class*="shadow-blue-"] { --tw-shadow-color: rgba(180, 35, 44, 0.16) !important; }
+.accent-red [class*="hover:bg-blue-"]:hover { background-color: #c62b35 !important; }
+.accent-red .app-sidebar button[aria-current="page"] {
+  background-color: rgba(180, 35, 44, 0.14) !important;
+  color: #fecaca !important;
+  box-shadow: inset 3px 0 #b4232c;
+}
+.theme-light.accent-red .app-sidebar button[aria-current="page"] {
+  background-color: #fee2e2 !important;
+  color: #991b1b !important;
+  box-shadow: inset 3px 0 #b4232c;
+}
+.theme-light.accent-red [class*="text-blue-"] { color: #b4232c !important; }
+
+.accent-black [class*="bg-blue-600"] { background-color: #374151 !important; }
+.accent-black [class*="bg-blue-500/"] { background-color: rgba(100, 116, 139, 0.16) !important; }
+.accent-black [class*="text-blue-"] { color: #cbd5e1 !important; }
+.accent-black [class*="border-blue-"] { border-color: #64748b !important; }
+.accent-black [class*="ring-blue-"] { --tw-ring-color: #64748b !important; }
+.accent-black [class*="shadow-blue-"] { --tw-shadow-color: rgba(0, 0, 0, 0.18) !important; }
+.accent-black [class*="hover:bg-blue-"]:hover { background-color: #4b5563 !important; }
+.accent-black .app-sidebar button[aria-current="page"] {
+  background-color: #273244 !important;
+  color: #f1f5f9 !important;
+  box-shadow: inset 3px 0 #94a3b8;
+}
+.theme-light.accent-black .app-sidebar button[aria-current="page"] {
+  background-color: #e5e7eb !important;
+  color: #111827 !important;
+  box-shadow: inset 3px 0 #374151;
+}
+.theme-light.accent-black [class*="text-blue-"] { color: #374151 !important; }
