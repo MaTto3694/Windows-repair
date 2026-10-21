@@ -415,6 +415,11 @@ app.post("/api/storage/largest-files", async (req, res) => {
   if (!/^[A-Z]$/.test(driveLetter)) {
     return res.status(400).json({ success: false, error: "Select a valid local drive letter." });
   }
+  // CI uses a short bounded scan to test the real PowerShell parser/output path safely.
+  const scanTestMode = process.env.TRUSTKEY_STORAGE_SCAN_TEST_MODE === "1";
+  const maxScanDirectories = scanTestMode ? 750 : 8000;
+  const maxScanFiles = scanTestMode ? 20000 : 150000;
+  const maxScanSeconds = scanTestMode ? 8 : 45;
 
   try {
     // Read-only inventory. Folder sizes include descendants, so rows overlap and must not be summed.
@@ -422,7 +427,7 @@ app.post("/api/storage/largest-files", async (req, res) => {
       "$drive=" + psQuoteForStorage(driveLetter + ":") + ";",
       "$disk=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DeviceID -eq $drive -and $_.DriveType -eq 3}|Select-Object -First 1;if(-not $disk){throw 'Selected drive is not a fixed local disk.'};",
       "$root=$drive+[char]92;$stack=New-Object System.Collections.Stack;[void]$stack.Push($root);",
-      "$files=New-Object System.Collections.ArrayList;$folderSizes=@{};$dirs=0;$filesSeen=0;$limitReached=$false;$maxDirs=8000;$maxFiles=150000;$maxSeconds=45;$watch=[Diagnostics.Stopwatch]::StartNew();",
+      "$files=New-Object System.Collections.ArrayList;$folderSizes=@{};$dirs=0;$filesSeen=0;$limitReached=$false;$maxDirs=" + maxScanDirectories + ";$maxFiles=" + maxScanFiles + ";$maxSeconds=" + maxScanSeconds + ";$watch=[Diagnostics.Stopwatch]::StartNew();",
       "while($stack.Count -gt 0){if($dirs -ge $maxDirs -or $filesSeen -ge $maxFiles -or $watch.Elapsed.TotalSeconds -ge $maxSeconds){$limitReached=$true;break};",
       "$current=[string]$stack.Pop();$dirs++;$items=@(Get-ChildItem -LiteralPath $current -Force -ErrorAction SilentlyContinue);",
       "foreach($item in $items){if($null -eq $item){continue};if(($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0){continue};",
