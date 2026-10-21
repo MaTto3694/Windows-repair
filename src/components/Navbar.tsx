@@ -88,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {([
             { id: 'blue' as const, label: 'Blue', color: '#2563eb' },
             { id: 'red' as const, label: 'Red', color: '#b4232c' },
-            { id: 'black' as const, label: 'Graphite', color: '#374151' },
+            { id: 'black' as const, label: 'Black', color: '#111827' },
           ]).map((option) => (
             <button
               key={option.id}
