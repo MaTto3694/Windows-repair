@@ -96,6 +96,8 @@ const COMMANDS: Record<string, CommandSpec> = {
   "ping 127.0.0.1": { exe: "ping.exe", args: ["127.0.0.1"], admin: false }
 };
 const SERVICE_ALLOWLIST = new Set(["wuauserv","bits","WinDefend","RpcSs","msiserver","Dhcp","Dnscache"]);
+// Core networking and security services must not be stopped or restarted from this tool.
+const SERVICE_START_ONLY = new Set(["WinDefend","RpcSs","Dhcp","Dnscache"]);
 
 function writeLogFile(filename: string, content: string) {
   try { fs.appendFileSync(path.join(LOGS_DIR, filename), content + "\n", "utf8"); } catch (e) { console.error(e); }
@@ -595,8 +597,16 @@ app.get("/api/services", async (_req, res) => {
 });
 
 app.post("/api/services/action",async(req,res)=>{
-  const name=String(req.body?.name||""),action=String(req.body?.action||"");if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
-  try{const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";await runPowerShell(ps,120000);const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});}catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
+  const name=String(req.body?.name||""),action=String(req.body?.action||"");
+  if(!SERVICE_ALLOWLIST.has(name)||!["Start","Stop","Restart"].includes(action))return res.status(400).json({success:false,error:"Invalid service or action."});
+  if(SERVICE_START_ONLY.has(name)&&action!=="Start")return res.status(403).json({success:false,error:"This is a protected Windows service. Only Start is permitted through this tool."});
+  if(!(await isAdmin()))return res.status(403).json({success:false,error:"Administrator privileges are required."});
+  try{
+    const ps=action==="Start"?"Start-Service -Name '"+name+"' -ErrorAction Stop":action==="Stop"?"Stop-Service -Name '"+name+"' -Force -ErrorAction Stop":"Restart-Service -Name '"+name+"' -Force -ErrorAction Stop";
+    await runPowerShell(ps,120000);
+    const s=(await runPowerShell("(Get-Service -Name '"+name+"').Status")).stdout.trim();
+    res.json({success:true,name,action,status:s==="Running"?"Running":"Stopped"});
+  }catch(e:any){res.status(500).json({success:false,error:e?.stderr||e?.message||String(e)});}
 });
 
 app.get("/api/startup", async (_req, res) => {
