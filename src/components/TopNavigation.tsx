@@ -31,7 +31,7 @@ interface TopNavigationProps {
 type NavItem = {
   id: NavigationTab;
   label: string;
-  icon: React.FC<{ className?: string }>;
+  icon: React.FC<React.SVGProps<SVGSVGElement>>;
 };
 
 type NavGroup = {
