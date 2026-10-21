@@ -58,6 +58,20 @@ jobs:
               throw "Network sharing status endpoint returned an invalid payload."
             }
             Write-Host "Network sharing status endpoint smoke test passed."
+
+            $storage = Invoke-WebRequest -Uri "http://127.0.0.1:3000/api/storage/drives" -UseBasicParsing -TimeoutSec 15
+            $storagePayload = $storage.Content | ConvertFrom-Json
+            if ($storage.StatusCode -ne 200 -or -not $storagePayload.success -or -not $storagePayload.data.drives -or $storagePayload.data.drives.Count -lt 1) {
+              Write-Host $storage.Content
+              throw "Local storage inventory endpoint returned an invalid payload."
+            }
+            foreach ($drive in $storagePayload.data.drives) {
+              if (-not $drive.driveLetter -or $drive.totalBytes -le 0 -or $drive.freeBytes -lt 0 -or $drive.freeBytes -gt $drive.totalBytes -or $drive.usagePercent -lt 0 -or $drive.usagePercent -gt 100) {
+                Write-Host ($drive | ConvertTo-Json -Compress)
+                throw "Local storage inventory returned invalid drive metrics."
+              }
+            }
+            Write-Host "Local storage inventory endpoint smoke test passed."
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
