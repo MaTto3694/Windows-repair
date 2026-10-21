@@ -103,6 +103,8 @@ export const DiskCheckView: React.FC = () => {
       ['Files scanned', storageScan.scannedFiles],
       ['Scan duration (seconds)', storageScan.durationSeconds],
       ['Partial scan', storageScan.truncated ? 'Yes' : 'No'],
+      ['Recycle bin metadata entries detected', storageScan.recycleBinCount],
+      ['Recycle bin listing truncated', storageScan.recycleBinTruncated ? 'Yes (latest 100 entries shown)' : 'No'],
       [],
       ['Largest folders (folder totals include descendants; do not sum overlapping rows)'],
       ['Folder path', 'Size bytes', 'Size'],
@@ -410,9 +412,10 @@ export const DiskCheckView: React.FC = () => {
               <p className="text-[11px] text-slate-400 mt-1">This lists recoverable items whose deletion details Windows still has. It cannot reconstruct files that were permanently deleted before monitoring or emptied from the bin.</p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Items found</div><div className="text-sm font-bold text-slate-100">{storageScan.recycleBinCount}</div></div>
-              <div className="bg-slate-950 rounded-lg p-3 col-span-1 sm:col-span-2"><div className="text-[10px] text-slate-500">Recorded original sizes</div><div className="text-sm font-bold text-slate-100">{formatStorageBytes(storageScan.recycleBinKnownBytes)}</div></div>
+              <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Entries detected</div><div className="text-sm font-bold text-slate-100">{storageScan.recycleBinCount}</div></div>
+              <div className="bg-slate-950 rounded-lg p-3 col-span-1 sm:col-span-2"><div className="text-[10px] text-slate-500">Recorded sizes for listed entries</div><div className="text-sm font-bold text-slate-100">{formatStorageBytes(storageScan.recycleBinKnownBytes)}</div></div>
             </div>
+            {storageScan.recycleBinTruncated && <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-lg p-3 text-[11px]">Windows reported more recycle-bin entries than this report lists. The table shows the 100 most recently deleted entries.</div>}
             <div className="rounded-xl border border-slate-800 overflow-hidden">
               <div className="overflow-auto max-h-[300px]">
                 {storageScan.recycleBinItems.length === 0 ? <div className="p-4 text-xs text-slate-400">No readable recycle-bin metadata was returned for this drive.</div> : (
