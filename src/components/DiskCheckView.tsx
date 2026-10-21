@@ -286,6 +286,122 @@ export const DiskCheckView: React.FC = () => {
             </div>
           )}
         </div>
+
+        {storageScan && (
+          <div className="border-t border-slate-800 pt-4 space-y-4">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">Which folders consume the most space?</h4>
+              <p className="text-[11px] text-slate-400 mt-1">Sizes include files inside nested folders. Parent and child totals overlap, so do not add these rows together.</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 overflow-hidden">
+              <div className="overflow-auto max-h-[360px]">
+                {storageScan.folders.length === 0 ? (
+                  <div className="p-4 text-xs text-slate-400">No folder totals returned in this scan.</div>
+                ) : (
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-950 text-slate-500"><tr><th className="px-3 py-2">Folder path</th><th className="px-3 py-2 whitespace-nowrap">Total including children</th></tr></thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {storageScan.folders.map((folder, index) => <tr key={folder.path + index} className="align-top">
+                        <td className="px-3 py-2 text-slate-200 break-all">{folder.path}</td>
+                        <td className="px-3 py-2 text-cyan-300 font-bold whitespace-nowrap">{formatStorageBytes(folder.sizeBytes)}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+            {storageScan.truncated && <p className="text-[11px] text-amber-300">Folder totals are partial because this scan reached a time or item limit.</p>}
+          </div>
+        )}
+
+        {storageScan && (
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">Newest files found on this drive</h4>
+              <p className="text-[11px] text-slate-400 mt-1">Sorted by Windows file creation time. This is a useful clue for recent downloads or installations, but Windows does not guarantee it is the actual download time.</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 overflow-hidden">
+              <div className="overflow-auto max-h-[360px]">
+                {storageScan.recentFiles.length === 0 ? <div className="p-4 text-xs text-slate-400">No recent file entries returned.</div> : (
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-950 text-slate-500"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Path</th><th className="px-3 py-2">Created</th></tr></thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {storageScan.recentFiles.map((file, index) => <tr key={file.path + index} className="align-top">
+                        <td className="px-3 py-2 text-cyan-300 font-bold whitespace-nowrap">{formatStorageBytes(file.sizeBytes)}</td>
+                        <td className="px-3 py-2 text-slate-200 break-all min-w-[220px]">{file.path}</td>
+                        <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{file.createdAt ? new Date(file.createdAt).toLocaleString() : '—'}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {storageScan && (
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">Items currently in Recycle Bin</h4>
+              <p className="text-[11px] text-slate-400 mt-1">This lists recoverable items whose deletion details Windows still has. It cannot reconstruct files that were permanently deleted before monitoring or emptied from the bin.</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Items found</div><div className="text-sm font-bold text-slate-100">{storageScan.recycleBinCount}</div></div>
+              <div className="bg-slate-950 rounded-lg p-3 col-span-1 sm:col-span-2"><div className="text-[10px] text-slate-500">Recorded original sizes</div><div className="text-sm font-bold text-slate-100">{formatStorageBytes(storageScan.recycleBinKnownBytes)}</div></div>
+            </div>
+            <div className="rounded-xl border border-slate-800 overflow-hidden">
+              <div className="overflow-auto max-h-[300px]">
+                {storageScan.recycleBinItems.length === 0 ? <div className="p-4 text-xs text-slate-400">No readable recycle-bin metadata was returned for this drive.</div> : (
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-950 text-slate-500"><tr><th className="px-3 py-2">Recorded size</th><th className="px-3 py-2">Original path</th><th className="px-3 py-2">Deleted at</th></tr></thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {storageScan.recycleBinItems.map((item, index) => <tr key={item.path + item.deletedAt + index} className="align-top">
+                        <td className="px-3 py-2 text-amber-300 font-bold whitespace-nowrap">{formatStorageBytes(item.sizeBytes)}</td>
+                        <td className="px-3 py-2 text-slate-200 break-all min-w-[220px]">{item.path}</td>
+                        <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{item.deletedAt ? new Date(item.deletedAt).toLocaleString() : '—'}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="border-t border-slate-800 pt-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-xs font-bold text-slate-200">Track what changes and when</h4>
+              <p className="text-[11px] text-slate-400 mt-1">Monitoring runs only while this application backend is open. It logs observed file events and samples free space every minute.</p>
+            </div>
+            <button onClick={() => void toggleStorageMonitor()} disabled={!selectedStorageDrive || monitorActionBusy || storageLoading} className={'px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50 ' + (storageMonitors.some((monitor) => monitor.driveLetter === selectedStorageDrive && monitor.running) ? 'bg-rose-500/15 border border-rose-500/30 text-rose-300' : 'bg-emerald-600 text-white')}>
+              {monitorActionBusy ? 'Please wait...' : storageMonitors.some((monitor) => monitor.driveLetter === selectedStorageDrive && monitor.running) ? 'Stop monitoring this drive' : 'Start monitoring this drive'}
+            </button>
+          </div>
+          {storageMonitors.some((monitor) => monitor.driveLetter === selectedStorageDrive && monitor.running) && <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-[11px] text-emerald-200">Monitoring is running. The activity history is saved locally and will remain after the app closes, but the watcher itself stops when the app closes.</div>}
+          <div className="text-[11px] text-amber-300/90">The log starts when you press Start; it cannot recover past activity. Windows can also drop file events during very heavy activity, so use the folder scan and free-space deltas together.</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">Recent storage activity ({storageActivity.length})</span>
+            <button onClick={() => void loadStorageActivity(selectedStorageDrive)} disabled={!selectedStorageDrive || monitorActionBusy} className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-200">Refresh activity</button>
+          </div>
+          <div className="rounded-xl border border-slate-800 overflow-hidden">
+            <div className="overflow-auto max-h-[360px]">
+              {storageActivity.length === 0 ? <div className="p-4 text-xs text-slate-400">No recorded activity yet. Start monitoring to build a history.</div> : (
+                <table className="w-full text-left text-[11px]">
+                  <thead className="sticky top-0 bg-slate-950 text-slate-500"><tr><th className="px-3 py-2">Time</th><th className="px-3 py-2">Event</th><th className="px-3 py-2">Path / Details</th><th className="px-3 py-2">Size / Change</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {storageActivity.map((event) => <tr key={event.id} className="align-top">
+                      <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{new Date(event.timestamp).toLocaleString()}</td>
+                      <td className={'px-3 py-2 whitespace-nowrap font-semibold ' + (event.eventType === 'deleted' ? 'text-amber-300' : event.eventType === 'space_change' && (event.deltaBytes || 0) > 0 ? 'text-rose-300' : event.eventType === 'monitor_warning' ? 'text-amber-300' : 'text-cyan-300')}>{formatActivityType(event)}</td>
+                      <td className="px-3 py-2 text-slate-300 break-all min-w-[220px]">{event.path || event.message || '—'}{event.path && event.message ? <div className="text-slate-500 mt-1">{event.message}</div> : null}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-300">{typeof event.deltaBytes === 'number' ? (event.deltaBytes > 0 ? '+' : '') + formatStorageBytes(event.deltaBytes) : typeof event.sizeBytes === 'number' ? formatStorageBytes(event.sizeBytes) : 'Unknown'}</td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
