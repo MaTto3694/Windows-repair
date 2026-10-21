@@ -135,3 +135,85 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Neutral, low-glare light theme. Blue is the primary accent; red is reserved for warnings. */
+.theme-light.app-shell {
+  color: #172033 !important;
+  background: #edf1f6 !important;
+  color-scheme: light;
+}
+.theme-light .app-content {
+  background: #f3f6fa !important;
+}
+.theme-light .app-sidebar {
+  background: #ffffff !important;
+  border-color: #d9e1ec !important;
+  box-shadow: 5px 0 22px rgba(25, 42, 70, 0.05);
+}
+.theme-light .app-topbar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: #d9e1ec !important;
+}
+.theme-light [class*="bg-[#0d1420]"],
+.theme-light [class*="bg-[#101827]"],
+.theme-light [class*="bg-[#111a29]"],
+.theme-light [class*="bg-slate-950"],
+.theme-light [class*="bg-slate-900"],
+.theme-light [class*="bg-slate-800/"],
+.theme-light [class*="bg-slate-800 "] {
+  background-color: #ffffff !important;
+}
+.theme-light [class*="border-slate-800"],
+.theme-light [class*="border-slate-700"] {
+  border-color: #d9e1ec !important;
+}
+.theme-light [class*="text-slate-100"],
+.theme-light [class*="text-slate-200"],
+.theme-light [class*="text-slate-300"] {
+  color: #172033 !important;
+}
+.theme-light [class*="text-slate-400"] {
+  color: #526176 !important;
+}
+.theme-light [class*="text-slate-500"] {
+  color: #65758b !important;
+}
+.theme-light [class*="text-slate-600"],
+.theme-light [class*="text-slate-700"] {
+  color: #7b899c !important;
+}
+.theme-light [class*="from-[#111b2c]"],
+.theme-light [class*="via-[#101827]"],
+.theme-light [class*="to-[#0d1420]"] {
+  background-image: none !important;
+  background-color: #ffffff !important;
+}
+.theme-light .dashboard-hero {
+  box-shadow: 0 8px 28px rgba(25, 42, 70, 0.06);
+}
+.theme-light .metric-card,
+.theme-light .quick-tool {
+  box-shadow: 0 2px 8px rgba(25, 42, 70, 0.035);
+}
+.theme-light [class*="bg-slate-800"] [class*="bg-slate-700"] {
+  background-color: #dce4ee !important;
+}
+.theme-light input,
+.theme-light textarea,
+.theme-light select {
+  background-color: #ffffff;
+  color: #172033;
+  border-color: #cbd5e1;
+}
+.theme-light .app-sidebar button[aria-current="page"] {
+  background-color: #e7f0ff !important;
+  color: #1454b8 !important;
+  box-shadow: inset 3px 0 #2563eb;
+}
+.theme-light .app-sidebar button:hover:not([aria-current="page"]) {
+  background-color: #f0f4f9 !important;
+}
+.theme-light .app-shell button:focus-visible {
+  outline-color: #2563eb;
+}
