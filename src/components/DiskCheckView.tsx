@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   HardDrive, 
   Terminal, 
@@ -7,9 +7,11 @@ import {
   Calendar, 
   CheckCircle2, 
   RefreshCw,
-  Clock
+  Clock,
+  Search
 } from 'lucide-react';
-import { executeWhitelistedCommand, createLogEntry } from '../services/api';
+import { executeWhitelistedCommand, createLogEntry, fetchStorageDrives, scanLargestFiles } from '../services/api';
+import { StorageDrive, StorageScanResult } from '../types';
 import { ConfirmationModal } from './ConfirmationModal';
 
 export const DiskCheckView: React.FC = () => {
@@ -17,6 +19,56 @@ export const DiskCheckView: React.FC = () => {
   const [terminalOutput, setTerminalOutput] = useState('');
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [scheduledSuccess, setScheduledSuccess] = useState(false);
+  const [storageDrives, setStorageDrives] = useState<StorageDrive[]>([]);
+  const [selectedStorageDrive, setSelectedStorageDrive] = useState('');
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageScanning, setStorageScanning] = useState(false);
+  const [storageError, setStorageError] = useState('');
+  const [storageScan, setStorageScan] = useState<StorageScanResult | null>(null);
+
+  const formatStorageBytes = (bytes: number): string => {
+    if (!Number.isFinite(bytes) || bytes < 0) return '—';
+    if (bytes < 1024) return bytes + ' B';
+    const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+    let value = bytes;
+    let unit = -1;
+    do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length - 1);
+    return value.toFixed(value >= 10 ? 1 : 2) + ' ' + units[unit];
+  };
+
+  const loadStorageDrives = async () => {
+    setStorageLoading(true);
+    setStorageError('');
+    try {
+      const found = await fetchStorageDrives();
+      setStorageDrives(found);
+      setSelectedStorageDrive((current) =>
+        found.some((drive) => drive.driveLetter === current)
+          ? current
+          : (found.find((drive) => drive.driveLetter === 'C:') || found[0])?.driveLetter || ''
+      );
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setStorageLoading(false);
+    }
+  };
+
+  useEffect(() => { void loadStorageDrives(); }, []);
+
+  const runLargestFileScan = async () => {
+    if (!selectedStorageDrive) return;
+    setStorageScanning(true);
+    setStorageError('');
+    setStorageScan(null);
+    try {
+      setStorageScan(await scanLargestFiles(selectedStorageDrive));
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setStorageScanning(false);
+    }
+  };
 
   const runChkdskScan = async () => {
     setIsRunning(true);
@@ -89,6 +141,102 @@ export const DiskCheckView: React.FC = () => {
           Detect and repair physical drive bad sectors, bad clusters, lost allocation units, and file system metadata errors on volume C:.
         </p>
       </div>
+
+      {/* Read-only storage inventory and largest-file scan */}
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-cyan-400" /> Storage Usage & Largest Files
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-1">Read-only analysis. No files are deleted, moved, or changed.</p>
+          </div>
+          <button onClick={() => void loadStorageDrives()} disabled={storageLoading || storageScanning} className="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200 disabled:opacity-50">
+            {storageLoading ? 'Refreshing...' : 'Refresh Drive Space'}
+          </button>
+        </div>
+
+        {storageError && <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 rounded-xl p-3 text-xs">{storageError}</div>}
+
+        {storageLoading && storageDrives.length === 0 ? (
+          <div className="p-4 text-xs text-slate-400">Reading local drive space...</div>
+        ) : storageDrives.length === 0 ? (
+          <div className="p-4 bg-slate-950 rounded-xl text-xs text-slate-400">No local fixed drives were returned. This feature requires the app's backend to run on Windows.</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {storageDrives.map((drive) => (
+              <div key={drive.driveLetter} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-slate-100">{drive.driveLetter} <span className="text-slate-400 font-normal">{drive.label}</span></div>
+                    <div className="text-[10px] text-slate-500 mt-1">{drive.fileSystem}</div>
+                  </div>
+                  <span className={'text-xs font-bold ' + (drive.usagePercent >= 90 ? 'text-rose-400' : drive.usagePercent >= 75 ? 'text-amber-400' : 'text-emerald-400')}>{drive.usagePercent}% used</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className={'h-full rounded-full ' + (drive.usagePercent >= 90 ? 'bg-rose-500' : drive.usagePercent >= 75 ? 'bg-amber-500' : 'bg-cyan-500')} style={{ width: drive.usagePercent + '%' }} />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div><div className="text-slate-500">Used</div><div className="font-semibold text-slate-200">{formatStorageBytes(drive.usedBytes)}</div></div>
+                  <div><div className="text-slate-500">Free</div><div className="font-semibold text-slate-200">{formatStorageBytes(drive.freeBytes)}</div></div>
+                  <div className="col-span-2 text-slate-500">Total capacity: <span className="text-slate-300">{formatStorageBytes(drive.totalBytes)}</span></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="border-t border-slate-800 pt-4 space-y-3">
+          <div>
+            <h4 className="text-xs font-bold text-slate-200">Find the largest files</h4>
+            <p className="text-[11px] text-slate-400 mt-1">Scans a local drive for the 100 largest files. The scan skips junctions/symbolic links and protected system-volume folders, and has time and item limits.</p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select value={selectedStorageDrive} onChange={(event) => { setSelectedStorageDrive(event.target.value); setStorageScan(null); }} disabled={storageScanning || storageDrives.length === 0} className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200">
+              {storageDrives.map((drive) => <option key={drive.driveLetter} value={drive.driveLetter}>{drive.driveLetter} — {drive.label} ({formatStorageBytes(drive.totalBytes)})</option>)}
+            </select>
+            <button onClick={() => void runLargestFileScan()} disabled={!selectedStorageDrive || storageScanning || storageLoading} className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+              {storageScanning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              {storageScanning ? 'Scanning drive...' : 'Scan Largest Files'}
+            </button>
+          </div>
+
+          {storageScanning && <div className="text-[11px] text-cyan-300">The read-only scan can take up to about 45 seconds. Some inaccessible files may be skipped by Windows.</div>}
+
+          {storageScan && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Drive scanned</div><div className="text-sm font-bold text-slate-100">{storageScan.driveLetter}</div></div>
+                <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Files examined</div><div className="text-sm font-bold text-slate-100">{storageScan.scannedFiles.toLocaleString()}</div></div>
+                <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Folders examined</div><div className="text-sm font-bold text-slate-100">{storageScan.scannedDirectories.toLocaleString()}</div></div>
+                <div className="bg-slate-950 rounded-lg p-3"><div className="text-[10px] text-slate-500">Time</div><div className="text-sm font-bold text-slate-100">{storageScan.durationSeconds}s</div></div>
+              </div>
+              {storageScan.truncated && <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-lg p-3 text-[11px]">This is a partial scan because a time or item limit was reached. Run again or scan another drive if you need more coverage.</div>}
+              <div className="rounded-xl border border-slate-800 overflow-hidden">
+                <div className="bg-slate-950 px-3 py-2 text-[11px] font-semibold text-slate-300">Largest files found ({storageScan.files.length})</div>
+                <div className="overflow-auto max-h-[420px]">
+                  {storageScan.files.length === 0 ? (
+                    <div className="p-4 text-xs text-slate-400">No files were returned in the scanned portion of this drive.</div>
+                  ) : (
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="sticky top-0 bg-slate-950 text-slate-500">
+                        <tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">File path</th><th className="px-3 py-2">Modified</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {storageScan.files.map((file, index) => <tr key={file.path + index} className="align-top">
+                          <td className="px-3 py-2 whitespace-nowrap font-bold text-cyan-300">{formatStorageBytes(file.sizeBytes)}</td>
+                          <td className="px-3 py-2 text-slate-200 break-all min-w-[220px]">{file.path}</td>
+                          <td className="px-3 py-2 whitespace-nowrap text-slate-500">{file.lastModified ? new Date(file.lastModified).toLocaleString() : '—'}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* CHKDSK /scan */}
