@@ -138,6 +138,140 @@ function decodePowerShellRows(output: string, columnCount: number): string[][] {
     .map(parts => parts.map(decodePowerShellValue));
 }
 
+type StorageActivityType = "created" | "modified" | "deleted" | "renamed" | "space_change" | "monitor_warning";
+type StorageActivityRecord = {
+  id: string;
+  timestamp: string;
+  driveLetter: string;
+  eventType: StorageActivityType;
+  path: string;
+  sizeBytes?: number;
+  previousSizeBytes?: number;
+  deltaBytes?: number;
+  message?: string;
+};
+type StorageWatchedFile = { size: number; modifiedAt: number };
+type ActiveStorageMonitor = {
+  driveLetter: string;
+  startedAt: string;
+  watcher: fs.FSWatcher;
+  knownFiles: Map<string, StorageWatchedFile>;
+  lastSpaceCheck?: string;
+  freeBytes?: number;
+  totalBytes?: number;
+};
+
+const STORAGE_ACTIVITY_FILE = path.join(process.env.TRUSTKEY_APP_DATA || process.cwd(), "storage-activity.json");
+const STORAGE_ACTIVITY_LIMIT = 5000;
+const activeStorageMonitors = new Map<string, ActiveStorageMonitor>();
+let storageActivity: StorageActivityRecord[] = [];
+let storageActivitySaveTimer: NodeJS.Timeout | null = null;
+let storageSpacePoller: NodeJS.Timeout | null = null;
+let storageSpacePollRunning = false;
+
+try {
+  const persisted = JSON.parse(fs.readFileSync(STORAGE_ACTIVITY_FILE, "utf8"));
+  if (Array.isArray(persisted)) storageActivity = persisted.slice(-STORAGE_ACTIVITY_LIMIT);
+} catch { /* First run: no activity history yet. */ }
+
+function persistStorageActivitySoon() {
+  if (storageActivitySaveTimer) return;
+  storageActivitySaveTimer = setTimeout(() => {
+    storageActivitySaveTimer = null;
+    try {
+      fs.writeFileSync(STORAGE_ACTIVITY_FILE, JSON.stringify(storageActivity.slice(-STORAGE_ACTIVITY_LIMIT), null, 2), "utf8");
+    } catch (error) {
+      console.error("Could not persist storage activity history:", error);
+    }
+  }, 300);
+}
+
+function recordStorageActivity(entry: Omit<StorageActivityRecord, "id" | "timestamp">) {
+  const record: StorageActivityRecord = {
+    ...entry,
+    id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
+    timestamp: new Date().toISOString()
+  };
+  storageActivity.push(record);
+  if (storageActivity.length > STORAGE_ACTIVITY_LIMIT) storageActivity = storageActivity.slice(-STORAGE_ACTIVITY_LIMIT);
+  persistStorageActivitySoon();
+  return record;
+}
+
+async function readStorageDriveMetric(driveLetter: string): Promise<{ totalBytes: number; freeBytes: number }> {
+  const quotedDrive = psQuoteForStorage(driveLetter);
+  const script = "$d=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DeviceID -eq " + quotedDrive + " -and $_.DriveType -eq 3}|Select-Object -First 1;if(-not $d){throw 'Drive not found or not a fixed local disk.'};$values=@($d.Size,$d.FreeSpace);foreach($value in $values){[Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value)))}";
+  const fields = decodePowerShellValues((await runPowerShell(script, 15000)).stdout, 2);
+  const totalBytes = Number(fields[0]);
+  const freeBytes = Number(fields[1]);
+  if (!Number.isFinite(totalBytes) || !Number.isFinite(freeBytes) || totalBytes <= 0 || freeBytes < 0 || freeBytes > totalBytes) {
+    throw new Error("Windows returned invalid drive metrics.");
+  }
+  return { totalBytes, freeBytes };
+}
+
+function psQuoteForStorage(value: string) {
+  return "'" + value.replace(/'/g, "''") + "'";
+}
+
+async function pollWatchedStorageSpace() {
+  if (storageSpacePollRunning) return;
+  storageSpacePollRunning = true;
+  try {
+    for (const monitor of activeStorageMonitors.values()) {
+      try {
+        const metric = await readStorageDriveMetric(monitor.driveLetter);
+        const previousFree = monitor.freeBytes;
+        monitor.freeBytes = metric.freeBytes;
+        monitor.totalBytes = metric.totalBytes;
+        monitor.lastSpaceCheck = new Date().toISOString();
+        if (typeof previousFree === "number" && previousFree !== metric.freeBytes) {
+          const deltaBytes = previousFree - metric.freeBytes;
+          recordStorageActivity({
+            driveLetter: monitor.driveLetter,
+            eventType: "space_change",
+            path: "",
+            previousSizeBytes: previousFree,
+            sizeBytes: metric.freeBytes,
+            deltaBytes,
+            message: deltaBytes > 0
+              ? "Free space decreased by " + deltaBytes + " bytes since the previous check."
+              : "Free space increased by " + Math.abs(deltaBytes) + " bytes since the previous check."
+          });
+        }
+      } catch (error) {
+        recordStorageActivity({
+          driveLetter: monitor.driveLetter,
+          eventType: "monitor_warning",
+          path: "",
+          message: "Drive-space sampling failed: " + String(error)
+        });
+      }
+    }
+  } finally {
+    storageSpacePollRunning = false;
+  }
+}
+
+function stopStorageMonitor(driveLetter: string) {
+  const key = driveLetter.toUpperCase();
+  const monitor = activeStorageMonitors.get(key);
+  if (!monitor) return false;
+  try { monitor.watcher.close(); } catch {}
+  activeStorageMonitors.delete(key);
+  if (activeStorageMonitors.size === 0 && storageSpacePoller) {
+    clearInterval(storageSpacePoller);
+    storageSpacePoller = null;
+  }
+  recordStorageActivity({
+    driveLetter: key,
+    eventType: "monitor_warning",
+    path: "",
+    message: "Storage activity monitoring stopped. Changes while monitoring was off are not captured by this watcher."
+  });
+  return true;
+}
+
 function windowsRoot(): string {
   return process.env.SystemRoot || process.env.windir || "C:\\Windows";
 }
