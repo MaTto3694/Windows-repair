@@ -69,6 +69,7 @@ export interface StorageScanResult {
   recentFiles: LargeStorageFile[];
   recycleBinItems: StorageRecycleItem[];
   recycleBinCount: number;
+  recycleBinTruncated: boolean;
   recycleBinKnownBytes: number;
   monitor: StorageMonitorStatus;
 }
