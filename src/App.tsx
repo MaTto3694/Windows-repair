@@ -26,6 +26,13 @@ export default function App() {
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [logsCount, setLogsCount] = useState<number>(0);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('trustkey-theme') === 'light'; } catch { return false; }
+  });
+
+  useEffect(() => {
+    try { window.localStorage.setItem('trustkey-theme', isLightTheme ? 'light' : 'dark'); } catch { /* Theme still works for this session. */ }
+  }, [isLightTheme]);
 
   useEffect(() => {
     let mounted = true;
@@ -58,7 +65,7 @@ export default function App() {
   const isBusy = systemInfo?.systemHealth === 'Scanning' || systemInfo?.systemHealth === 'Repairing';
 
   return (
-    <div className="app-shell flex h-screen w-full overflow-hidden bg-[#080c14] font-sans text-slate-100 selection:bg-blue-500/30 selection:text-white">
+    <div className={"app-shell flex h-screen w-full overflow-hidden bg-[#080c14] font-sans text-slate-100 selection:bg-blue-500/30 selection:text-white " + (isLightTheme ? "theme-light" : "theme-dark")}>
       <TopNavigation
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -71,6 +78,8 @@ export default function App() {
           onRestartAdmin={() => setIsAdminModalOpen(true)}
           onTriggerAutoRepair={() => setActiveTab('autorepair')}
           isScanning={isBusy}
+          isLightTheme={isLightTheme}
+          onToggleTheme={() => setIsLightTheme((value) => !value)}
         />
 
         <main className="app-content min-h-0 flex-1 overflow-y-auto">
