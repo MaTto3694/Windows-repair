@@ -240,6 +240,84 @@ function psQuote(value: string): string {
   return "'" + value.replace(/'/g, "''") + "'";
 }
 
+app.get("/api/storage/drives", async (_req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Local drive inventory requires a Windows host." });
+  }
+
+  try {
+    const ps = "$items=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DriveType -eq 3};foreach($d in $items){$values=@($d.DeviceID,$d.VolumeName,$d.FileSystem,$d.Size,$d.FreeSpace);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(($parts -join '|'))}";
+    const rows = decodePowerShellRows((await runPowerShell(ps, 30000)).stdout, 5);
+    const drives = rows.map((row) => {
+      const totalBytes = Number(row[3]);
+      const freeBytes = Number(row[4]);
+      if (!/^[A-Z]:$/i.test(row[0]) || !Number.isFinite(totalBytes) || !Number.isFinite(freeBytes) || totalBytes <= 0 || freeBytes < 0 || freeBytes > totalBytes) {
+        return null;
+      }
+      const usedBytes = totalBytes - freeBytes;
+      return {
+        driveLetter: row[0].toUpperCase(),
+        label: row[1] || "Local Disk",
+        fileSystem: row[2] || "Unknown",
+        totalBytes,
+        freeBytes,
+        usedBytes,
+        usagePercent: Math.round((usedBytes / totalBytes) * 100)
+      };
+    }).filter((drive) => drive !== null);
+    res.json({ success: true, data: { drives } });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
+app.post("/api/storage/largest-files", async (req, res) => {
+  if (process.platform !== "win32") {
+    return res.status(501).json({ success: false, error: "Large-file scanning requires a Windows host." });
+  }
+
+  const rawDrive = typeof req.body?.driveLetter === "string" ? req.body.driveLetter.trim() : "";
+  const driveLetter = rawDrive.replace(/:$/, "").toUpperCase();
+  if (!/^[A-Z]$/.test(driveLetter)) {
+    return res.status(400).json({ success: false, error: "Select a valid local drive letter." });
+  }
+
+  try {
+    // Read-only scan: fixed local drives only; skip reparse points to avoid traversing links/junctions.
+    // The limits keep the scan bounded on older or very large Windows installations.
+    const ps = "$drive=" + psQuote(driveLetter + ":") + ";$disk=Get-WmiObject -Class Win32_LogicalDisk|Where-Object{$_.DeviceID -eq $drive -and $_.DriveType -eq 3}|Select-Object -First 1;if(-not $disk){throw 'Selected drive is not a fixed local disk.'};$root=$drive+[char]92;$stack=New-Object System.Collections.Stack;[void]$stack.Push($root);$top=New-Object System.Collections.ArrayList;$dirs=0;$filesSeen=0;$limitReached=$false;$maxDirs=8000;$maxFiles=150000;$maxSeconds=45;$watch=[Diagnostics.Stopwatch]::StartNew();while($stack.Count -gt 0){if($dirs -ge $maxDirs -or $filesSeen -ge $maxFiles -or $watch.Elapsed.TotalSeconds -ge $maxSeconds){$limitReached=$true;break};$current=[string]$stack.Pop();$dirs++;$items=@(Get-ChildItem -LiteralPath $current -Force -ErrorAction SilentlyContinue);foreach($item in $items){if($null -eq $item){continue};if(($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0){continue};if($item.PSIsContainer){if($item.Name -ne 'System Volume Information' -and $item.Name -ne '$Recycle.Bin') {[void]$stack.Push($item.FullName)}}else{if($null -eq $item.Length){continue};$filesSeen++;$length=[long]$item.Length;$entry=New-Object PSObject -Property @{Size=$length;FullName=$item.FullName;LastWriteTime=$item.LastWriteTime.ToString('o')};if($top.Count -lt 100){[void]$top.Add($entry)}else{$minIndex=0;for($j=1;$j -lt $top.Count;$j++){if([long]$top[$j].Size -lt [long]$top[$minIndex].Size){$minIndex=$j}};if($length -gt [long]$top[$minIndex].Size){$top[$minIndex]=$entry}}};if($filesSeen -ge $maxFiles){$limitReached=$true;break}}};$watch.Stop();$duration=[math]::Round($watch.Elapsed.TotalSeconds,1);[Console]::Out.WriteLine(('META|'+$dirs+'|'+$filesSeen+'|'+$limitReached+'|'+$duration));foreach($entry in ($top|Sort-Object -Property Size -Descending)){$values=@([string]$entry.Size,$entry.FullName,$entry.LastWriteTime);$parts=@();foreach($value in $values){if($null -eq $value -or [string]$value -eq ''){$value='__EMPTY__'};$parts += [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$value))};[Console]::Out.WriteLine(('FILE|'+($parts -join '|')))}";
+    const stdout = (await runPowerShell(ps, 65000)).stdout;
+    const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const metaLine = lines.find((line) => line.startsWith("META|"));
+    if (!metaLine) throw new Error("Storage scan returned no summary. Retry the scan or run the app as Administrator.");
+    const meta = metaLine.split("|");
+    const files = lines.filter((line) => line.startsWith("FILE|")).map((line) => {
+      const parts = line.split("|");
+      if (parts.length !== 4) return null;
+      const sizeBytes = Number(decodePowerShellValue(parts[1]));
+      if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null;
+      return {
+        sizeBytes,
+        path: decodePowerShellValue(parts[2]),
+        lastModified: decodePowerShellValue(parts[3])
+      };
+    }).filter((file) => file !== null);
+    res.json({
+      success: true,
+      data: {
+        driveLetter: driveLetter + ":",
+        scannedDirectories: Number(meta[1]) || 0,
+        scannedFiles: Number(meta[2]) || 0,
+        truncated: meta[3] === "True" || meta[3] === "true",
+        durationSeconds: Number(meta[4]) || 0,
+        files
+      }
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.stderr || e?.message || String(e) });
+  }
+});
+
 app.get("/api/system/info", async (_req, res) => {
   if (process.platform !== "win32") {
     return res.json({
