@@ -25,6 +25,7 @@ export const DiskCheckView: React.FC = () => {
   const [storageScanning, setStorageScanning] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [storageScan, setStorageScan] = useState<StorageScanResult | null>(null);
+  const [showAllFolders, setShowAllFolders] = useState(false);
   const [storageMonitors, setStorageMonitors] = useState<StorageMonitorStatus[]>([]);
   const [storageActivity, setStorageActivity] = useState<StorageActivityEntry[]>([]);
   const [monitorActionBusy, setMonitorActionBusy] = useState(false);
@@ -81,6 +82,18 @@ export const DiskCheckView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [selectedStorageDrive, storageMonitoring]);
 
+  const formatStorageBytes = (bytes: number): string => {
+    if (!Number.isFinite(bytes) || bytes < 0) return '—';
+    if (bytes < 1024) return bytes + ' B';
+    const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+    let value = bytes;
+    let unit = -1;
+    do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length - 1);
+    return value.toFixed(value >= 10 ? 1 : 2) + ' ' + units[unit];
+  };
+
+  const formatDeltaBytes = (bytes: number): string => (bytes > 0 ? '+' : bytes < 0 ? '-' : '') + formatStorageBytes(Math.abs(bytes));
+
   const exportStorageReport = () => {
     if (!storageScan) return;
     const rows: Array<Array<string | number>> = [
@@ -123,15 +136,6 @@ export const DiskCheckView: React.FC = () => {
     window.URL.revokeObjectURL(url);
   };
 
-  const formatStorageBytes = (bytes: number): string => {
-    if (!Number.isFinite(bytes) || bytes < 0) return '—';
-    if (bytes < 1024) return bytes + ' B';
-    const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
-    let value = bytes;
-    let unit = -1;
-    do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length - 1);
-    return value.toFixed(value >= 10 ? 1 : 2) + ' ' + units[unit];
-  };
 
   const loadStorageDrives = async () => {
     setStorageLoading(true);
@@ -349,6 +353,10 @@ export const DiskCheckView: React.FC = () => {
               <h4 className="text-xs font-bold text-slate-200">Which folders consume the most space?</h4>
               <p className="text-[11px] text-slate-400 mt-1">Sizes include files inside nested folders. Parent and child totals overlap, so do not add these rows together.</p>
             </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-400">{storageScan.folders.length} folder paths found in this scan</span>
+              {storageScan.folders.length > 100 && <button onClick={() => setShowAllFolders((value) => !value)} className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-200">{showAllFolders ? 'Show top 100' : 'Show all paths'}</button>}
+            </div>
             <div className="rounded-xl border border-slate-800 overflow-hidden">
               <div className="overflow-auto max-h-[360px]">
                 {storageScan.folders.length === 0 ? (
@@ -357,7 +365,7 @@ export const DiskCheckView: React.FC = () => {
                   <table className="w-full text-left text-[11px]">
                     <thead className="sticky top-0 bg-slate-950 text-slate-500"><tr><th className="px-3 py-2">Folder path</th><th className="px-3 py-2 whitespace-nowrap">Total including children</th></tr></thead>
                     <tbody className="divide-y divide-slate-800/60">
-                      {storageScan.folders.map((folder, index) => <tr key={folder.path + index} className="align-top">
+                      {storageScan.folders.slice(0, showAllFolders ? storageScan.folders.length : 100).map((folder, index) => <tr key={folder.path + index} className="align-top">
                         <td className="px-3 py-2 text-slate-200 break-all">{folder.path}</td>
                         <td className="px-3 py-2 text-cyan-300 font-bold whitespace-nowrap">{formatStorageBytes(folder.sizeBytes)}</td>
                       </tr>)}
@@ -450,7 +458,7 @@ export const DiskCheckView: React.FC = () => {
                       <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{new Date(event.timestamp).toLocaleString()}</td>
                       <td className={'px-3 py-2 whitespace-nowrap font-semibold ' + (event.eventType === 'deleted' ? 'text-amber-300' : event.eventType === 'space_change' && (event.deltaBytes || 0) > 0 ? 'text-rose-300' : event.eventType === 'monitor_warning' ? 'text-amber-300' : 'text-cyan-300')}>{formatActivityType(event)}</td>
                       <td className="px-3 py-2 text-slate-300 break-all min-w-[220px]">{event.path || event.message || '—'}{event.path && event.message ? <div className="text-slate-500 mt-1">{event.message}</div> : null}</td>
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-300">{typeof event.deltaBytes === 'number' ? (event.deltaBytes > 0 ? '+' : '') + formatStorageBytes(event.deltaBytes) : typeof event.sizeBytes === 'number' ? formatStorageBytes(event.sizeBytes) : 'Unknown'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-300">{typeof event.deltaBytes === 'number' ? formatDeltaBytes(event.deltaBytes) : typeof event.sizeBytes === 'number' ? formatStorageBytes(event.sizeBytes) : 'Unknown'}</td>
                     </tr>)}
                   </tbody>
                 </table>
