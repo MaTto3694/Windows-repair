@@ -98,6 +98,7 @@ jobs:
       - name: Build Windows installer and portable EXE
         run: npm run dist:win
       - name: Upload Windows EXE files
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: trust-key-windows-repair-exe
@@ -132,12 +133,14 @@ jobs:
             Write-Host "$($appInfo.Name) startup passed."
           }
       - name: Upload Windows 7 and 32-bit EXE files
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: trust-key-windows-repair-win7-x86-x64
           path: release/legacy/*.exe
           if-no-files-found: error
       - name: Upload production package
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: windows-repair-production
