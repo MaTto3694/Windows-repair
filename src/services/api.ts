@@ -1,4 +1,4 @@
-import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus, NetworkSharingStatus, NetworkSharingActionResult, StorageDrive, StorageScanResult } from '../types';
+import { SystemInfo, LogFileEntry, RepairReportData, WindowsServiceItem, StartupItem, DefenderStatus, ActivationStatus, NetworkSharingStatus, NetworkSharingActionResult, StorageDrive, StorageScanResult, StorageActivityEntry, StorageMonitorStatus } from '../types';
 
 async function jsonFetch(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
@@ -22,6 +22,37 @@ export async function scanLargestFiles(driveLetter: string): Promise<StorageScan
   });
   if (!json.success) throw new Error(json.error || 'Failed to scan large files');
   return json.data as StorageScanResult;
+}
+
+export async function fetchStorageMonitorStatus(): Promise<StorageMonitorStatus[]> {
+  const json = await jsonFetch('/api/storage/monitor/status');
+  if (!json.success) throw new Error(json.error || 'Failed to read storage monitor status');
+  return Array.isArray(json.data?.monitors) ? json.data.monitors as StorageMonitorStatus[] : [];
+}
+
+export async function startStorageMonitor(driveLetter: string): Promise<void> {
+  const json = await jsonFetch('/api/storage/monitor/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ driveLetter })
+  });
+  if (!json.success) throw new Error(json.error || 'Could not start storage monitoring');
+}
+
+export async function stopStorageMonitor(driveLetter: string): Promise<void> {
+  const json = await jsonFetch('/api/storage/monitor/stop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ driveLetter })
+  });
+  if (!json.success) throw new Error(json.error || 'Could not stop storage monitoring');
+}
+
+export async function fetchStorageActivity(driveLetter: string, limit = 150): Promise<StorageActivityEntry[]> {
+  const query = '?driveLetter=' + encodeURIComponent(driveLetter) + '&limit=' + encodeURIComponent(String(limit));
+  const json = await jsonFetch('/api/storage/activity' + query);
+  if (!json.success) throw new Error(json.error || 'Failed to read storage activity');
+  return Array.isArray(json.data?.events) ? json.data.events as StorageActivityEntry[] : [];
 }
 
 export async function fetchSystemInfo(): Promise<SystemInfo> {
