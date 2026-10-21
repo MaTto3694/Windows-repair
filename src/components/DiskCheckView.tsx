@@ -71,6 +71,57 @@ export const DiskCheckView: React.FC = () => {
     if (event.eventType === 'deleted') return 'File deleted / moved';
     return 'Path changed';
   };
+  const storageMonitoring = storageMonitors.some((monitor) => monitor.driveLetter === selectedStorageDrive && monitor.running);
+
+  useEffect(() => {
+    if (!selectedStorageDrive || !storageMonitoring) return;
+    const timer = window.setInterval(() => {
+      void loadStorageActivity(selectedStorageDrive);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [selectedStorageDrive, storageMonitoring]);
+
+  const exportStorageReport = () => {
+    if (!storageScan) return;
+    const rows: Array<Array<string | number>> = [
+      ['Trust Key Windows Repair - Storage Report', new Date().toLocaleString()],
+      ['Drive', storageScan.driveLetter],
+      ['Directories scanned', storageScan.scannedDirectories],
+      ['Files scanned', storageScan.scannedFiles],
+      ['Scan duration (seconds)', storageScan.durationSeconds],
+      ['Partial scan', storageScan.truncated ? 'Yes' : 'No'],
+      [],
+      ['Largest folders (folder totals include descendants; do not sum overlapping rows)'],
+      ['Folder path', 'Size bytes', 'Size'],
+      ...storageScan.folders.map((folder) => [folder.path, folder.sizeBytes, formatStorageBytes(folder.sizeBytes)]),
+      [],
+      ['Largest files'],
+      ['File path', 'Size bytes', 'Size', 'Created at', 'Last modified'],
+      ...storageScan.files.map((file) => [file.path, file.sizeBytes, formatStorageBytes(file.sizeBytes), file.createdAt, file.lastModified]),
+      [],
+      ['Newest files (sorted by filesystem creation time; not guaranteed to be download time)'],
+      ['File path', 'Size bytes', 'Size', 'Created at', 'Last modified'],
+      ...storageScan.recentFiles.map((file) => [file.path, file.sizeBytes, formatStorageBytes(file.sizeBytes), file.createdAt, file.lastModified]),
+      [],
+      ['Current recycle bin entries'],
+      ['Original path', 'Recorded size bytes', 'Recorded size', 'Deleted at'],
+      ...storageScan.recycleBinItems.map((item) => [item.path, item.sizeBytes, formatStorageBytes(item.sizeBytes), item.deletedAt]),
+      [],
+      ['Observed storage activity (monitor must have been started for this drive)'],
+      ['Timestamp', 'Event', 'Path', 'Size bytes', 'Delta bytes', 'Details'],
+      ...storageActivity.map((event) => [event.timestamp, formatActivityType(event), event.path, typeof event.sizeBytes === 'number' ? event.sizeBytes : '', typeof event.deltaBytes === 'number' ? event.deltaBytes : '', event.message || ''])
+    ];
+    const csv = rows.map((row) => row.map((value) => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'TrustKey_Storage_Report_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
 
   const formatStorageBytes = (bytes: number): string => {
     if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -201,9 +252,14 @@ export const DiskCheckView: React.FC = () => {
             </h3>
             <p className="text-[11px] text-slate-400 mt-1">Read-only analysis. No files are deleted, moved, or changed.</p>
           </div>
-          <button onClick={() => void loadStorageDrives()} disabled={storageLoading || storageScanning} className="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200 disabled:opacity-50">
-            {storageLoading ? 'Refreshing...' : 'Refresh Drive Space'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => void loadStorageDrives()} disabled={storageLoading || storageScanning} className="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200 disabled:opacity-50">
+              {storageLoading ? 'Refreshing...' : 'Refresh Drive Space'}
+            </button>
+            <button onClick={exportStorageReport} disabled={!storageScan} className="px-3 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-xs font-bold text-white disabled:opacity-40">
+              Export Storage Report (CSV)
+            </button>
+          </div>
         </div>
 
         {storageError && <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 rounded-xl p-3 text-xs">{storageError}</div>}
