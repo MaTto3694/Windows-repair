@@ -8,6 +8,31 @@ export interface DiskInfo {
   status: string;
 }
 
+export interface StorageDrive {
+  driveLetter: string;
+  label: string;
+  fileSystem: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usagePercent: number;
+}
+
+export interface LargeStorageFile {
+  path: string;
+  sizeBytes: number;
+  lastModified: string;
+}
+
+export interface StorageScanResult {
+  driveLetter: string;
+  scannedDirectories: number;
+  scannedFiles: number;
+  durationSeconds: number;
+  truncated: boolean;
+  files: LargeStorageFile[];
+}
+
 export interface DefenderStatus {
   realTimeProtection: boolean;
   antivirusEnabled: boolean;
