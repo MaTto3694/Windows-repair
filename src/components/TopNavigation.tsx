@@ -1,25 +1,18 @@
-import React from 'react';
+import React from "react";
 import {
-  LayoutDashboard,
-  Wrench,
-  Network,
-  ShieldCheck,
-  SlidersHorizontal,
-  ClipboardList,
-  Search,
-  Zap,
-  HardDrive,
-  Share2,
+  Archive,
   Cpu,
-  Layers,
-  Terminal,
-  PackageCheck,
   FileText,
-  Settings,
-  Info,
+  HardDrive,
   KeyRound,
-} from 'lucide-react';
-import { NavigationTab } from '../types';
+  LayoutDashboard,
+  Network,
+  Settings,
+  Sliders,
+  Wrench,
+} from "lucide-react";
+import { useI18n } from "../i18n";
+import { NavigationTab } from "../types";
 
 interface TopNavigationProps {
   activeTab: NavigationTab;
@@ -27,116 +20,46 @@ interface TopNavigationProps {
   logsCount: number;
 }
 
-type NavItem = {
-  id: NavigationTab;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-};
+export const TopNavigation: React.FC<TopNavigationProps> = ({ activeTab, onSelectTab, logsCount }) => {
+  const { t } = useI18n();
 
-type NavGroup = {
-  id: string;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-  defaultTab: NavigationTab;
-  items: NavItem[];
-};
-
-const groups: NavGroup[] = [
-  {
-    id: 'home',
-    label: 'Home',
-    icon: LayoutDashboard,
-    defaultTab: 'dashboard',
-    items: [{ id: 'dashboard', label: 'Overview', icon: LayoutDashboard }],
-  },
-  {
-    id: 'repair',
-    label: 'Repair',
-    icon: Wrench,
-    defaultTab: 'scan',
-    items: [
-      { id: 'scan', label: 'Quick & System Scan', icon: Search },
-      { id: 'autorepair', label: 'Auto Repair', icon: Zap },
-      { id: 'dism', label: 'Windows Repair', icon: Wrench },
-      { id: 'disk', label: 'Disk Check', icon: HardDrive },
-    ],
-  },
-  {
-    id: 'network',
-    label: 'Network',
-    icon: Network,
-    defaultTab: 'network',
-    items: [
-      { id: 'network', label: 'Network Repair', icon: Network },
-      { id: 'sharing', label: 'File Sharing', icon: Share2 },
-    ],
-  },
-  {
-    id: 'security',
-    label: 'Security',
-    icon: ShieldCheck,
-    defaultTab: 'security',
-    items: [
-      { id: 'security', label: 'Defender Security', icon: ShieldCheck },
-      { id: 'activation', label: 'Windows & Office', icon: KeyRound },
-    ],
-  },
-  {
-    id: 'tools',
-    label: 'Technician Tools',
-    icon: SlidersHorizontal,
-    defaultTab: 'services',
-    items: [
-      { id: 'services', label: 'Windows Services', icon: Cpu },
-      { id: 'startup', label: 'Startup Programs', icon: Layers },
-      { id: 'console', label: 'Command Console', icon: Terminal },
-      { id: 'builder', label: 'EXE Builder', icon: PackageCheck },
-    ],
-  },
-  {
-    id: 'reports',
-    label: 'Reports & Settings',
-    icon: ClipboardList,
-    defaultTab: 'logs',
-    items: [
-      { id: 'logs', label: 'Logs & Reports', icon: FileText },
-      { id: 'settings', label: 'Settings', icon: Settings },
-      { id: 'about', label: 'About', icon: Info },
-    ],
-  },
-];
-
-export const TopNavigation: React.FC<TopNavigationProps> = ({
-  activeTab,
-  onSelectTab,
-  logsCount,
-}) => {
-  const activeGroup = groups.find(group => group.items.some(item => item.id === activeTab)) || groups[0];
+  const items: Array<{ id: NavigationTab; labelAr: string; labelEn: string; icon: React.FC<{ className?: string }> }> = [
+    { id: "dashboard", labelAr: "الرئيسية", labelEn: "Overview", icon: LayoutDashboard },
+    { id: "repair", labelAr: "إصلاح النظام", labelEn: "OS Repair", icon: Wrench },
+    { id: "hardware", labelAr: "المكونات والحرارة", labelEn: "Hardware & Stress", icon: Cpu },
+    { id: "storage", labelAr: "المساحة والتنظيف", labelEn: "Storage & Cleanup", icon: HardDrive },
+    { id: "network", labelAr: "الشبكة والشير", labelEn: "Network & Sharing", icon: Network },
+    { id: "drivers", labelAr: "التعريفات", labelEn: "Drivers", icon: Sliders },
+    { id: "activation", labelAr: "التفعيل", labelEn: "Activation", icon: KeyRound },
+    { id: "backup", labelAr: "النسخ الاحتياطي", labelEn: "Backup", icon: Archive },
+    { id: "reports", labelAr: "التقارير والسجلات", labelEn: "Reports & Logs", icon: FileText },
+    { id: "settings", labelAr: "الإعدادات", labelEn: "Settings", icon: Settings },
+  ];
 
   return (
-    <nav aria-label="Main navigation" className="shrink-0 border-b border-slate-800 bg-slate-900">
+    <nav aria-label="Main navigation" className="shrink-0 border-b border-slate-800 bg-slate-900/95">
       <div className="overflow-x-auto">
-        <div className="mx-auto flex min-w-max items-center gap-1 px-3 sm:px-6">
-          {groups.map(group => {
-            const Icon = group.icon;
-            const isActive = activeGroup.id === group.id;
+        <div className="mx-auto flex min-w-max items-center gap-1 px-3 py-1.5 sm:px-6">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
             return (
               <button
-                key={group.id}
+                key={item.id}
                 type="button"
-                onClick={() => onSelectTab(group.defaultTab)}
-                aria-current={isActive ? 'page' : undefined}
+                onClick={() => onSelectTab(item.id)}
+                aria-current={isActive ? "page" : undefined}
                 className={[
-                  'relative inline-flex min-h-12 items-center gap-2 border-b-2 px-3 sm:px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500',
+                  "inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all",
                   isActive
-                    ? 'border-blue-500 text-blue-300'
-                    : 'border-transparent text-slate-400 hover:border-slate-600 hover:text-slate-100',
-                ].join(' ')}
+                    ? "bg-cyan-500/15 text-cyan-300 ring-1 ring-inset ring-cyan-500/35"
+                    : "text-slate-400 hover:bg-slate-800 hover:text-slate-100",
+                ].join(" ")}
               >
-                <Icon className="h-4 w-4" />
-                <span>{group.label}</span>
-                {group.id === 'reports' && logsCount > 0 && (
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-200">
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{t(item.labelAr, item.labelEn)}</span>
+                {item.id === "reports" && logsCount > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
                     {logsCount}
                   </span>
                 )}
@@ -145,34 +68,6 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
           })}
         </div>
       </div>
-
-      {activeGroup.items.length > 1 && (
-        <div className="overflow-x-auto border-t border-slate-800/80 bg-slate-950/70">
-          <div className="mx-auto flex w-max min-w-full items-center gap-1 px-3 py-2 sm:px-6">
-            {activeGroup.items.map(item => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={[
-                    'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
-                    isActive
-                      ? 'bg-blue-500/15 text-blue-300 ring-1 ring-inset ring-blue-500/30'
-                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100',
-                  ].join(' ')}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </nav>
   );
 };

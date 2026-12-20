@@ -1,119 +1,184 @@
-import React, { useState } from 'react';
-import { 
-  Settings, 
-  ShieldCheck, 
-  Clock, 
-  Terminal, 
-  Check, 
-  Save, 
-  FolderOpen,
-  Bell
-} from 'lucide-react';
+import React, { useEffect, useState } from "react";
+import { Check, Clock, Globe, Info, Save, Settings, ShieldCheck, Thermometer, Wrench } from "lucide-react";
+import { useI18n } from "../i18n";
+import { fetchSettings, updateSettings } from "../services/api";
+import { AppSettings } from "../types";
 
 export const SettingsView: React.FC = () => {
-  const [timeoutSec, setTimeoutSec] = useState<number>(300);
-  const [requireConfirmation, setRequireConfirmation] = useState<boolean>(true);
-  const [autoLogEnabled, setAutoLogEnabled] = useState<boolean>(true);
-  const [logRetentionDays, setLogRetentionDays] = useState<number>(30);
-  const [saved, setSaved] = useState<boolean>(false);
+  const { setLang, t } = useI18n();
+  const [settings, setSettings] = useState<AppSettings>({
+    language: "ar",
+    commandTimeoutSec: 900,
+    thermalCutoffC: 90,
+    requireConfirmation: true,
+    logRetentionDays: 30,
+    autoCreateRestorePoint: true,
+  });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  useEffect(() => {
+    void fetchSettings()
+      .then((data) => setSettings(data))
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await updateSettings(settings);
+      setSettings(updated);
+      setLang(updated.language);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-4xl mx-auto">
+    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-          <Settings className="w-5 h-5 text-cyan-400" />
-          System Diagnostic Preferences & Safety Configuration
+        <h2 className="flex items-center gap-2 text-xl font-bold text-slate-100">
+          <Settings className="h-5 w-5 text-cyan-400" />
+          {t("إعدادات التطبيق والأمان", "Application & Safety Settings")}
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Configure local application preferences. Windows command execution remains enforced by the server-side safety policy.
+        <p className="mt-1 text-xs text-slate-400">
+          {t(
+            "جميع الإعدادات تُحفظ فعليًا في ملف settings.json وتُطبّق مباشرة على السيرفر والواجهة.",
+            "All settings persist to settings.json and are actively enforced by the local backend."
+          )}
         </p>
       </div>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
-        {/* Safety & Warning Options */}
-        <div className="space-y-4">
-          <h3 className="text-sm font-bold text-slate-200 border-b border-slate-800 pb-2 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            Safety & Privilege Safeguards
-          </h3>
+      {error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">{error}</div>}
 
-          <div className="flex items-center justify-between">
+      <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        {/* Language */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-start gap-2.5">
+            <Globe className="mt-0.5 h-4 w-4 text-cyan-400" />
             <div>
-              <div className="text-xs font-bold text-slate-200">Require Confirmation Dialogs</div>
-              <div className="text-[11px] text-slate-400">Local UI preference. Critical operations still require their own confirmation flow and administrator privileges.</div>
+              <div className="text-xs font-bold text-slate-100">{t("لغة الواجهة والتقارير", "Interface & Report Language")}</div>
+              <div className="text-[11px] text-slate-400">{t("يدعم العربية (RTL) والإنجليزية (LTR) بالكامل.", "Full Arabic (RTL) and English (LTR) support.")}</div>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requireConfirmation}
-                onChange={(e) => setRequireConfirmation(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
-            </label>
           </div>
-        </div>
-
-        {/* Process Timeout Options */}
-        <div className="space-y-4 pt-4 border-t border-slate-800">
-          <h3 className="text-sm font-bold text-slate-200 border-b border-slate-800 pb-2 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-cyan-400" />
-            Command Process Timeouts
-          </h3>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-slate-200">Maximum Command Timeout (Seconds)</div>
-              <div className="text-[11px] text-slate-400">Local UI preference; the server enforces its own execution timeout.</div>
-            </div>
-            <input
-              type="number"
-              value={timeoutSec}
-              onChange={(e) => setTimeoutSec(Number(e.target.value))}
-              className="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-mono focus:outline-none focus:border-cyan-500"
-            />
-          </div>
-        </div>
-
-        {/* Log Retention Options */}
-        <div className="space-y-4 pt-4 border-t border-slate-800">
-          <h3 className="text-sm font-bold text-slate-200 border-b border-slate-800 pb-2 flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-indigo-400" />
-            Logging & Audit Retention
-          </h3>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs font-bold text-slate-200">Automatic Log File Recording</div>
-              <div className="text-[11px] text-slate-400">Server-side operation logging is always enabled. This switch is currently a local display preference.</div>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoLogEnabled}
-                onChange={(e) => setAutoLogEnabled(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
-            </label>
-          </div>
-        </div>
-
-        {/* Save Preferences Button */}
-        <div className="pt-4 border-t border-slate-800 flex justify-end">
-          <button
-            onClick={handleSave}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20 flex items-center gap-2 transition-all"
+          <select
+            value={settings.language}
+            onChange={(e) => setSettings((s) => ({ ...s, language: e.target.value as "ar" | "en" }))}
+            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
           >
-            {saved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-            <span>{saved ? 'Preferences Saved!' : 'Save Preferences'}</span>
+            <option value="ar">العربية (Arabic - RTL)</option>
+            <option value="en">English (LTR)</option>
+          </select>
+        </div>
+
+        {/* Thermal Cutoff */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-start gap-2.5">
+            <Thermometer className="mt-0.5 h-4 w-4 text-rose-400" />
+            <div>
+              <div className="text-xs font-bold text-slate-100">{t("حد الإيقاف الحراري التلقائي لاختبار الضغط (°C)", "Stress Test Thermal Safety Cutoff (°C)")}</div>
+              <div className="text-[11px] text-slate-400">{t("يتوقف اختبار الضغط تلقائيًا لحماية البروسيسور عند هذه الدرجة.", "Automatically halts stress tests if CPU hits this temperature (65–100°C).")}</div>
+            </div>
+          </div>
+          <input
+            type="number"
+            min={65}
+            max={100}
+            value={settings.thermalCutoffC}
+            onChange={(e) => setSettings((s) => ({ ...s, thermalCutoffC: Number(e.target.value) }))}
+            className="w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-rose-300"
+          />
+        </div>
+
+        {/* Command Timeout */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-start gap-2.5">
+            <Clock className="mt-0.5 h-4 w-4 text-cyan-400" />
+            <div>
+              <div className="text-xs font-bold text-slate-100">{t("أقصى مهلة للأوامر الطويلة (ثانية)", "Maximum Command Timeout (Seconds)")}</div>
+              <div className="text-[11px] text-slate-400">{t("تُطبّق على SFC و DISM و CHKDSK (بين 60 و 3600 ثانية).", "Applied to SFC, DISM, and CHKDSK commands (60–3600s).")}</div>
+            </div>
+          </div>
+          <input
+            type="number"
+            min={60}
+            max={3600}
+            value={settings.commandTimeoutSec}
+            onChange={(e) => setSettings((s) => ({ ...s, commandTimeoutSec: Number(e.target.value) }))}
+            className="w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-cyan-300"
+          />
+        </div>
+
+        {/* Log Retention */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="mt-0.5 h-4 w-4 text-emerald-400" />
+            <div>
+              <div className="text-xs font-bold text-slate-100">{t("مدة الاحتفاظ بالسجلات (أيام)", "Log Retention Period (Days)")}</div>
+              <div className="text-[11px] text-slate-400">{t("يحذف السجلات الأقدم تلقائيًا عند الحفظ والتشغيل.", "Automatically prunes older .log files on save and startup.")}</div>
+            </div>
+          </div>
+          <input
+            type="number"
+            min={1}
+            max={365}
+            value={settings.logRetentionDays}
+            onChange={(e) => setSettings((s) => ({ ...s, logRetentionDays: Number(e.target.value) }))}
+            className="w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-emerald-300"
+          />
+        </div>
+
+        {/* Checkboxes */}
+        <label className="flex cursor-pointer items-center justify-between text-xs">
+          <span className="font-semibold text-slate-200">
+            {t("طلب نافذة تأكيد قبل العمليات الحساسة", "Require confirmation dialogs before sensitive operations")}
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.requireConfirmation}
+            onChange={(e) => setSettings((s) => ({ ...s, requireConfirmation: e.target.checked }))}
+            className="h-4 w-4 accent-cyan-400"
+          />
+        </label>
+
+        <div className="flex justify-end pt-2">
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-2.5 text-xs font-bold text-slate-950 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50"
+          >
+            {saved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+            {saved ? t("تم الحفظ بنجاح!", "Settings Saved!") : t("حفظ الإعدادات", "Save Settings")}
           </button>
         </div>
+      </div>
+
+      {/* About Card */}
+      <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white">
+            <Wrench className="h-6 w-6" />
+          </div>
+          <div>
+            <h3 className="text-base font-black text-slate-100">Trust Key Windows Repair</h3>
+            <p className="font-mono text-xs text-cyan-400">Version 2.0.0 · Windows 7 / 8 / 10 / 11 (x64 & x86 Legacy)</p>
+          </div>
+        </div>
+        <p className="flex items-start gap-2 text-xs leading-5 text-slate-400">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+          <span>
+            {t(
+              "أداة صيانة وإصلاح محلية لا ترفع بياناتك للإنترنت، وتعتمد على أدوات مايكروسوفت الرسمية (SFC / DISM / CHKDSK / Robocopy / WMI / Windows Update API) مع مساعد حساسات الهاردوير المدمج.",
+              "Local-first Windows repair and diagnostic toolkit powered by official Microsoft utilities (SFC, DISM, CHKDSK, Robocopy, WMI, Windows Update API) and the bundled native hardware sensor helper."
+            )}
+          </span>
+        </p>
       </div>
     </div>
   );

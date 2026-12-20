@@ -1,8 +1,16 @@
 node_modules/
 build/
 dist/
+release/
 coverage/
+logs/
 .DS_Store
 *.log
 .env*
 !.env.example
+settings.json
+diagnostic-report.json
+storage-activity.json
+native/dist/
+native/*/bin/
+native/*/obj/
