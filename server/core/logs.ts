@@ -82,6 +82,19 @@ export interface DiagnosticReportState {
     lastAction: string;
     destination?: string;
   };
+  laptopInspection?: {
+    timestamp: string;
+    batteryHealthPercent: number | null;
+    batteryCycles: number | null;
+    screenStatus: string;
+    keyboardStatus: string;
+    keyboardTestedCount: number;
+    audioStatus: string;
+    cameraStatus: string;
+    touchpadStatus: string;
+    diskSummary: string;
+    notes: string;
+  };
 }
 
 export function getLogsDir(): string {

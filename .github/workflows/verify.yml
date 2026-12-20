@@ -74,6 +74,7 @@ jobs:
               "http://127.0.0.1:3000/api/network/diagnostics",
               "http://127.0.0.1:3000/api/network/sharing/status",
               "http://127.0.0.1:3000/api/hardware/info",
+              "http://127.0.0.1:3000/api/laptop/battery",
               "http://127.0.0.1:3000/api/storage/drives",
               "http://127.0.0.1:3000/api/storage/cleanup/preview"
             )) {

@@ -2,6 +2,7 @@ import {
   ActivationStatus,
   AppSettings,
   BackupOverview,
+  BatteryHealthInfo,
   CleanupPreviewData,
   CleanupRunResult,
   DefenderStatus,
@@ -466,4 +467,46 @@ export async function downloadReport(
   a.click();
   a.remove();
   window.URL.revokeObjectURL(url);
+}
+
+// --- Used Laptop Inspector ---
+export async function fetchBatteryHealth(): Promise<BatteryHealthInfo> {
+  const json = await jsonFetch("/api/laptop/battery");
+  return json.data as BatteryHealthInfo;
+}
+
+export async function downloadWindowsBatteryReport(): Promise<void> {
+  const res = await fetch("/api/laptop/battery/report", { method: "POST" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || "Could not generate Windows battery report");
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Windows_Battery_Report.html";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+export async function saveLaptopInspection(payload: {
+  batteryHealthPercent: number | null;
+  batteryCycles: number | null;
+  screenStatus: string;
+  keyboardStatus: string;
+  keyboardTestedCount: number;
+  audioStatus: string;
+  cameraStatus: string;
+  touchpadStatus: string;
+  diskSummary: string;
+  notes: string;
+}): Promise<void> {
+  await jsonFetch("/api/laptop/inspection/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }

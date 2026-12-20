@@ -6,6 +6,7 @@ import {
   FileText,
   HardDrive,
   KeyRound,
+  Laptop,
   Monitor,
   Network,
   RefreshCw,
@@ -61,6 +62,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ systemInfo, onNavi
       descEn: "Inspect CPU, RAM modules, S.M.A.R.T disk health, live temperatures, and run a thermally protected stress test.",
       accent: "text-amber-400 border-amber-500/20 bg-amber-500/10",
       icon: Cpu,
+    },
+    {
+      tab: "laptop",
+      titleAr: "فحص اللاب المستعمل قبل الشراء",
+      titleEn: "Used Laptop Pre-Purchase Check",
+      descAr: "فحص صحة البطارية ودورات الشحن، الشاشة بكل الألوان، الكيبورد، السماعات والمايك، الكاميرا والتاتش باد والهارد.",
+      descEn: "Test battery health & cycles, full-screen colors/dead pixels, keyboard, stereo audio/mic, webcam, touchpad & disk.",
+      accent: "text-pink-400 border-pink-500/20 bg-pink-500/10",
+      icon: Laptop,
     },
     {
       tab: "storage",

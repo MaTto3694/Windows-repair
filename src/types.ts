@@ -4,6 +4,7 @@ export type NavigationTab =
   | "dashboard"
   | "repair"
   | "hardware"
+  | "laptop"
   | "storage"
   | "network"
   | "drivers"
@@ -440,4 +441,36 @@ export interface DiagnosticReportState {
   drivers?: { timestamp: string; totalDrivers: number; problemDevices: number; availableUpdates?: number };
   activation?: { timestamp: string; windowsStatus: string; officeStatus: string };
   backup?: { timestamp: string; lastAction: string; destination?: string };
+  laptopInspection?: {
+    timestamp: string;
+    batteryHealthPercent: number | null;
+    batteryCycles: number | null;
+    screenStatus: string;
+    keyboardStatus: string;
+    keyboardTestedCount: number;
+    audioStatus: string;
+    cameraStatus: string;
+    touchpadStatus: string;
+    diskSummary: string;
+    notes: string;
+  };
+}
+
+export interface BatteryHealthInfo {
+  present: boolean;
+  name: string;
+  manufacturer: string;
+  chemistry: string;
+  chargePercent: number | null;
+  status: string;
+  isCharging: boolean;
+  powerOnline: boolean;
+  designCapacityMWh: number | null;
+  fullChargeCapacityMWh: number | null;
+  healthPercent: number | null;
+  wearPercent: number | null;
+  cycleCount: number | null;
+  voltageMv: number | null;
+  verdict: "excellent" | "good" | "fair" | "poor" | "no_battery" | "unknown";
+  note?: string;
 }

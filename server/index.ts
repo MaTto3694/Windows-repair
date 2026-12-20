@@ -18,6 +18,7 @@ import { registerActivationRoutes } from "./modules/activation";
 import { registerBackupRoutes } from "./modules/backup";
 import { registerDriverRoutes } from "./modules/drivers";
 import { registerHardwareRoutes } from "./modules/hardware";
+import { registerLaptopRoutes } from "./modules/laptop";
 import { registerNetworkRoutes } from "./modules/network";
 import { registerOsRepairRoutes } from "./modules/osRepair";
 import { registerStorageRoutes } from "./modules/storage";
@@ -239,6 +240,11 @@ app.post("/api/report/export", (req, res) => {
         <tr><th>${isAr ? "التعريفات" : "Drivers"}</th><td>${d.drivers ? `${d.drivers.totalDrivers} drivers | ${d.drivers.problemDevices} error(s)` : "—"}</td></tr>
         <tr><th>${isAr ? "التفعيل" : "Activation"}</th><td>${d.activation ? `Windows: ${escHtml(d.activation.windowsStatus)} | Office: ${escHtml(d.activation.officeStatus)}` : "—"}</td></tr>
         <tr><th>${isAr ? "آخر نسخة احتياطية" : "Last Backup"}</th><td>${d.backup ? `${escHtml(d.backup.lastAction)} (${escHtml(d.backup.destination || "")})` : "—"}</td></tr>
+        ${
+          d.laptopInspection
+            ? `<tr><th>${isAr ? "فحص اللاب المستعمل" : "Used Laptop Check"}</th><td>${isAr ? "البطارية:" : "Battery:"} ${d.laptopInspection.batteryHealthPercent != null ? escHtml(d.laptopInspection.batteryHealthPercent) + "%" : "N/A"} | ${isAr ? "الشاشة:" : "Screen:"} ${escHtml(d.laptopInspection.screenStatus)} | ${isAr ? "الكيبورد:" : "Keyboard:"} ${escHtml(d.laptopInspection.keyboardStatus)} (${d.laptopInspection.keyboardTestedCount}) | ${isAr ? "الصوت:" : "Audio:"} ${escHtml(d.laptopInspection.audioStatus)} | ${isAr ? "الكاميرا:" : "Camera:"} ${escHtml(d.laptopInspection.cameraStatus)}</td></tr>`
+            : ""
+        }
       </tbody>
     </table>
   </div>
@@ -272,6 +278,16 @@ app.post("/api/report/export", (req, res) => {
     `  Drivers: ${d.drivers ? `${d.drivers.totalDrivers} drivers, ${d.drivers.problemDevices} problem device(s)` : "Not checked"}`,
     `  Activation: ${d.activation ? `Windows=${d.activation.windowsStatus}, Office=${d.activation.officeStatus}` : "Not checked"}`,
     `  Backup: ${d.backup ? `${d.backup.lastAction} (${d.backup.destination || ""})` : "Not run"}`,
+    ...(d.laptopInspection
+      ? [
+          "",
+          isAr ? "[4] فحص اللاب المستعمل:" : "[4] USED LAPTOP INSPECTION:",
+          `  Battery: ${d.laptopInspection.batteryHealthPercent != null ? d.laptopInspection.batteryHealthPercent + "%" : "N/A"} (Cycles: ${d.laptopInspection.batteryCycles ?? "N/A"})`,
+          `  Screen: ${d.laptopInspection.screenStatus} | Keyboard: ${d.laptopInspection.keyboardStatus} (${d.laptopInspection.keyboardTestedCount} keys) | Audio: ${d.laptopInspection.audioStatus}`,
+          `  Camera: ${d.laptopInspection.cameraStatus} | Touchpad: ${d.laptopInspection.touchpadStatus} | Disk: ${d.laptopInspection.diskSummary}`,
+          ...(d.laptopInspection.notes ? [`  Notes: ${d.laptopInspection.notes}`] : []),
+        ]
+      : []),
   ];
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename=TrustKey_Repair_Report_${stamp}.txt`);
@@ -281,6 +297,7 @@ app.post("/api/report/export", (req, res) => {
 // Register all feature modules
 registerOsRepairRoutes(app);
 registerHardwareRoutes(app);
+registerLaptopRoutes(app);
 registerStorageRoutes(app);
 registerNetworkRoutes(app);
 registerDriverRoutes(app);

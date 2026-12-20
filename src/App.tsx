@@ -14,6 +14,7 @@ import { BackupView } from "./components/BackupView";
 import { DashboardView } from "./components/DashboardView";
 import { DriversView } from "./components/DriversView";
 import { HardwareView } from "./components/HardwareView";
+import { LaptopCheckView } from "./components/LaptopCheckView";
 import { LogsReportsView } from "./components/LogsReportsView";
 import { Navbar } from "./components/Navbar";
 import { NetworkHubView } from "./components/NetworkHubView";
@@ -89,6 +90,7 @@ const AppShell: React.FC = () => {
           {activeTab === "dashboard" && <DashboardView systemInfo={systemInfo} onNavigate={setActiveTab} />}
           {activeTab === "repair" && <OsRepairHubView systemInfo={systemInfo} />}
           {activeTab === "hardware" && <HardwareView />}
+          {activeTab === "laptop" && <LaptopCheckView />}
           {activeTab === "storage" && <StorageCleanupView />}
           {activeTab === "network" && <NetworkHubView />}
           {activeTab === "drivers" && <DriversView />}
