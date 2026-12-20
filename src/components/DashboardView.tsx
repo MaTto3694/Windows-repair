@@ -1,255 +1,285 @@
-import React from 'react';
-import { 
-  Monitor, 
-  Cpu, 
-  HardDrive, 
-  Shield, 
-  Wifi, 
-  Activity, 
-  Search, 
-  Wrench, 
-  Zap, 
-  Clock, 
-  CheckCircle2, 
-  AlertTriangle,
-  FileCheck,
-  RefreshCw
-} from 'lucide-react';
-import { SystemInfo, NavigationTab } from '../types';
+import React from "react";
+import {
+  Activity,
+  Archive,
+  Cpu,
+  FileText,
+  HardDrive,
+  KeyRound,
+  Laptop,
+  Monitor,
+  Network,
+  RefreshCw,
+  Shield,
+  Sliders,
+  Wifi,
+  Wrench,
+  Zap,
+} from "lucide-react";
+import { useI18n } from "../i18n";
+import { NavigationTab, SystemInfo } from "../types";
 
 interface DashboardViewProps {
   systemInfo: SystemInfo | null;
   onNavigate: (tab: NavigationTab) => void;
-  onRunQuickScan: () => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
-  systemInfo,
-  onNavigate,
-  onRunQuickScan
-}) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ systemInfo, onNavigate }) => {
+  const { t } = useI18n();
+
   if (!systemInfo) {
     return (
-      <div className="flex items-center justify-center h-full p-8 text-slate-400">
-        <RefreshCw className="w-6 h-6 animate-spin text-cyan-400 mr-2" />
-        <span>Loading system metrics...</span>
+      <div className="flex h-full items-center justify-center gap-2 p-8 text-slate-400">
+        <RefreshCw className="h-5 w-5 animate-spin text-cyan-400" />
+        <span>{t("جارٍ تحميل بيانات الجهاز...", "Loading system metrics...")}</span>
       </div>
     );
   }
 
+  const modules: Array<{
+    tab: NavigationTab;
+    titleAr: string;
+    titleEn: string;
+    descAr: string;
+    descEn: string;
+    accent: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      tab: "repair",
+      titleAr: "فحص وإصلاح نظام التشغيل",
+      titleEn: "OS Integrity & File Repair",
+      descAr: "يكتشف الملفات التالفة بالاسم والمسار، يصلحها عبر SFC و DISM و CHKDSK، ويعرض تقريرًا بما تم إصلاحه وما تبقى.",
+      descEn: "Pinpoints corrupt OS files by path, repairs via SFC/DISM/CHKDSK with live streaming output and a clear report.",
+      accent: "text-cyan-400 border-cyan-500/20 bg-cyan-500/10",
+      icon: Wrench,
+    },
+    {
+      tab: "hardware",
+      titleAr: "فحص المكونات والحرارة والضغط",
+      titleEn: "Hardware Health & Stress Test",
+      descAr: "فحص المعالج والرامات وحالة الهارد S.M.A.R.T وقراءة الحرارة مع اختبار ضغط آمن وحماية تلقائية من السخونة.",
+      descEn: "Inspect CPU, RAM modules, S.M.A.R.T disk health, live temperatures, and run a thermally protected stress test.",
+      accent: "text-amber-400 border-amber-500/20 bg-amber-500/10",
+      icon: Cpu,
+    },
+    {
+      tab: "laptop",
+      titleAr: "فحص اللاب المستعمل قبل الشراء",
+      titleEn: "Used Laptop Pre-Purchase Check",
+      descAr: "فحص صحة البطارية ودورات الشحن، الشاشة بكل الألوان، الكيبورد، السماعات والمايك، الكاميرا والتاتش باد والهارد.",
+      descEn: "Test battery health & cycles, full-screen colors/dead pixels, keyboard, stereo audio/mic, webcam, touchpad & disk.",
+      accent: "text-pink-400 border-pink-500/20 bg-pink-500/10",
+      icon: Laptop,
+    },
+    {
+      tab: "storage",
+      titleAr: "تحليل مساحة النسخة C: والتنظيف",
+      titleEn: "Storage Analyzer & Safe Cleanup",
+      descAr: "يشرحلك إيه الملفات اللي بتسحب مساحة بارتيشن النسخة وليه، ويفرغ المساحة بأمان من غير لمس ملفاتك الشخصية.",
+      descEn: "Explains why C: is filling up, lists largest files/folders and Recycle Bin, and safely cleans junk & caches.",
+      accent: "text-emerald-400 border-emerald-500/20 bg-emerald-500/10",
+      icon: HardDrive,
+    },
+    {
+      tab: "network",
+      titleAr: "إصلاح الإنترنت وفتح الشير المحلي",
+      titleEn: "Network Repair & File Sharing",
+      descAr: "تشخيص سبب انقطاع النت وإصلاحه، وفتح وتشغيل الشير بين Windows 7 و 8 و 10 و 11 بضغطة واحدة.",
+      descEn: "Diagnose and repair internet/DNS/Winsock issues and enable cross-version LAN file sharing in one click.",
+      accent: "text-blue-400 border-blue-500/20 bg-blue-500/10",
+      icon: Network,
+    },
+    {
+      tab: "drivers",
+      titleAr: "فحص وتحديث التعريفات",
+      titleEn: "Drivers Diagnostics & Updates",
+      descAr: "اكتشاف الأجهزة التي بها أخطاء (العلامة الصفراء)، البحث وتثبيت تحديثات التعريفات الرسمية، وأخذ نسخة احتياطية.",
+      descEn: "Detect error devices with explanations, search/install official Windows Update drivers, and back up drivers.",
+      accent: "text-indigo-400 border-indigo-500/20 bg-indigo-500/10",
+      icon: Sliders,
+    },
+    {
+      tab: "activation",
+      titleAr: "تفعيل الويندوز والأوفيس",
+      titleEn: "Windows & Office Activation",
+      descAr: "فحص حالة الترخيص بكل اللغات، التفعيل الرسمي بالترخيص المثبت، أو إدخال مفتاح منتج شرعي.",
+      descEn: "Language-independent license status check, official activation, and genuine product key entry.",
+      accent: "text-purple-400 border-purple-500/20 bg-purple-500/10",
+      icon: KeyRound,
+    },
+    {
+      tab: "backup",
+      titleAr: "النسخ الاحتياطي ونقاط الاستعادة",
+      titleEn: "Backup & Restore Points",
+      descAr: "إنشاء نقاط استعادة النظام، نسخ مجلداتك المهمة عبر Robocopy بشريط تقدم حي، وحفظ التعريفات وشبكات Wi-Fi.",
+      descEn: "Create System Restore Points, back up user folders with live Robocopy streaming, and export Wi-Fi & drivers.",
+      accent: "text-teal-400 border-teal-500/20 bg-teal-500/10",
+      icon: Archive,
+    },
+    {
+      tab: "reports",
+      titleAr: "التقرير الشامل وسجلات الفحص",
+      titleEn: "Comprehensive Reports & Logs",
+      descAr: "تقرير حقيقي مجمّع بكل نتائج الفحص والإصلاح جاهز للتصدير بصيغة HTML أو TXT أو JSON بالعربي أو الإنجليزي.",
+      descEn: "Real aggregated report of all diagnostics and repairs exportable as HTML, TXT, or JSON in Arabic or English.",
+      accent: "text-sky-400 border-sky-500/20 bg-sky-500/10",
+      icon: FileText,
+    },
+  ];
+
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Hero Welcome Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 p-6 shadow-xl">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      {/* Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800/80 p-6 shadow-xl">
+        <div className="pointer-events-none absolute -end-20 -top-20 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl" />
+        <div className="relative z-10 flex flex-col items-start justify-between gap-5 md:flex-row md:items-center">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs font-semibold mb-3">
-              <Activity className="w-3.5 h-3.5" />
-              Windows System Diagnostics & Repair Hub
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300">
+              <Activity className="h-3.5 w-3.5" />
+              {t("مركز صيانة وإصلاح ويندوز الشامل", "All-in-One Windows Repair & Diagnostics Hub")}
             </div>
-            <h2 className="text-2xl font-black text-slate-100 tracking-tight">
-              {systemInfo.osVersion}
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-xl leading-relaxed">
-              Automated image repair, resource protection verification, component store cleanup, and system log analysis using official Windows Command Line utilities.
+            <h2 className="text-2xl font-black tracking-tight text-slate-100">{systemInfo.osVersion}</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              {systemInfo.computerName ? `${systemInfo.computerName} · ` : ""}
+              {systemInfo.processor} · {systemInfo.architecture}
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap gap-2.5">
             <button
-              onClick={onRunQuickScan}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs transition-all flex items-center gap-2 shadow-sm"
+              onClick={() => onNavigate("repair")}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:from-cyan-400 hover:to-blue-500"
             >
-              <Search className="w-4 h-4 text-cyan-400" />
-              <span>Run Quick Scan</span>
+              <Zap className="h-4 w-4" />
+              {t("ابدأ فحص وإصلاح النظام", "Start OS Scan & Repair")}
             </button>
-
             <button
-              onClick={() => onNavigate('autorepair')}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 border border-cyan-300/30 transition-all flex items-center gap-2"
+              onClick={() => onNavigate("hardware")}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-700"
             >
-              <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-              <span>🚀 Run Auto Repair</span>
+              <Cpu className="h-4 w-4 text-amber-400" />
+              {t("فحص المكونات والحرارة", "Check Hardware & Temps")}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Specs Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* OS & Build Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Windows Build</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
-              <Monitor className="w-4 h-4" />
-            </div>
+      {/* Live Key Metrics */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs text-slate-400">{t("إصدار النظام", "Windows Build")}</span>
+            <Monitor className="h-4 w-4 text-blue-400" />
           </div>
-          <div className="text-lg font-bold text-slate-100">{systemInfo.buildNumber}</div>
-          <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">
-              {systemInfo.architecture}
-            </span>
-            <span>Architecture</span>
-          </div>
+          <div className="text-lg font-bold text-slate-100">{systemInfo.buildNumber || "—"}</div>
+          <div className="mt-1 text-[11px] text-slate-400">{systemInfo.architecture}</div>
         </div>
 
-        {/* RAM Usage Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Physical Memory</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-              <Cpu className="w-4 h-4" />
-            </div>
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs text-slate-400">{t("الذاكرة (RAM)", "Physical Memory")}</span>
+            <Cpu className="h-4 w-4 text-indigo-400" />
           </div>
           <div className="text-lg font-bold text-slate-100">{systemInfo.totalRam}</div>
           <div className="mt-2">
-            <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-              <span>Usage ({systemInfo.ramUsagePercent}%)</span>
-              <span>Available: {systemInfo.availableRam}</span>
+            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+              <span>{t(`مستخدم ${systemInfo.ramUsagePercent}%`, `Used ${systemInfo.ramUsagePercent}%`)}</span>
+              <span>{t(`متاح ${systemInfo.availableRam}`, `Free ${systemInfo.availableRam}`)}</span>
             </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div 
-                className="bg-indigo-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${systemInfo.ramUsagePercent}%` }}
-              ></div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full rounded-full bg-indigo-500" style={{ width: `${systemInfo.ramUsagePercent}%` }} />
             </div>
           </div>
         </div>
 
-        {/* Disk Drive C: Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">System Drive (C:)</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-              <HardDrive className="w-4 h-4" />
-            </div>
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs text-slate-400">{t("بارتيشن النسخة (C:)", "System Drive (C:)")}</span>
+            <HardDrive className="h-4 w-4 text-emerald-400" />
           </div>
           <div className="text-lg font-bold text-slate-100">
-            {systemInfo.diskInfo.freeSpace} Free
+            {systemInfo.diskInfo.freeSpace} {t("متاح", "Free")}
           </div>
           <div className="mt-2">
-            <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-              <span>Total: {systemInfo.diskInfo.totalSpace}</span>
-              <span className="text-emerald-400 font-medium">{systemInfo.diskInfo.status}</span>
+            <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+              <span>{t(`الإجمالي: ${systemInfo.diskInfo.totalSpace}`, `Total: ${systemInfo.diskInfo.totalSpace}`)}</span>
+              <span className="text-emerald-400">{systemInfo.diskInfo.status}</span>
             </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div 
-                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className={`h-full rounded-full ${
+                  systemInfo.diskInfo.usagePercent >= 90
+                    ? "bg-rose-500"
+                    : systemInfo.diskInfo.usagePercent >= 75
+                      ? "bg-amber-500"
+                      : "bg-emerald-500"
+                }`}
                 style={{ width: `${systemInfo.diskInfo.usagePercent}%` }}
-              ></div>
+              />
             </div>
           </div>
         </div>
 
-        {/* Privileges & Connectivity */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Security & Network</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-              <Shield className="w-4 h-4" />
-            </div>
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs text-slate-400">{t("الصلاحيات والاتصال", "Privileges & Internet")}</span>
+            <Shield className="h-4 w-4 text-amber-400" />
           </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Administrator:</span>
-              <span className={`font-semibold ${systemInfo.isAdmin ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {systemInfo.isAdmin ? '🟢 Elevated' : '🔴 Standard User'}
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-400">{t("المسؤول:", "Admin:")}</span>
+              <span className={`font-semibold ${systemInfo.isAdmin ? "text-emerald-400" : "text-amber-400"}`}>
+                {systemInfo.isAdmin ? t("مفعّل (Admin)", "Elevated") : t("مستخدم عادي", "Standard User")}
               </span>
             </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Internet Connection:</span>
-              <span className={`font-semibold flex items-center gap-1 ${systemInfo.internetStatus === 'Connected' ? 'text-emerald-400' : systemInfo.internetStatus === 'Limited' ? 'text-amber-400' : 'text-rose-400'}`}>
-                <Wifi className="w-3 h-3" />
-                {systemInfo.internetStatus}
+            <div className="flex items-center justify-between">
+              <span className="text-slate-400">{t("الإنترنت:", "Internet:")}</span>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold ${
+                  systemInfo.internetStatus === "Connected"
+                    ? "text-emerald-400"
+                    : systemInfo.internetStatus === "Limited"
+                      ? "text-amber-400"
+                      : "text-rose-400"
+                }`}
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                {systemInfo.internetStatus === "Connected"
+                  ? t("متصل", "Connected")
+                  : systemInfo.internetStatus === "Limited"
+                    ? t("محدود", "Limited")
+                    : t("غير متصل", "Offline")}
               </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Quick Launch Operations Grid */}
+      {/* All 8 Core Tool Cards */}
       <div>
-        <h3 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
-          <Wrench className="w-4 h-4 text-cyan-400" />
-          Primary Diagnostic & Repair Modules
+        <h3 className="mb-3 text-sm font-bold text-slate-200">
+          {t("أدوات الفحص والإصلاح والصيانة", "Diagnostic, Repair & Maintenance Modules")}
         </h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Quick Scan Card */}
-          <div 
-            onClick={() => onNavigate('scan')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-3 group-hover:scale-110 transition-transform">
-              <Search className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-cyan-300">
-              System File Checker (SFC)
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Execute <code className="text-cyan-400 bg-slate-950 px-1 py-0.5 rounded">sfc /verifyonly</code> and <code className="text-cyan-400 bg-slate-950 px-1 py-0.5 rounded">sfc /scannow</code> to verify system DLLs and repair protected file integrity.
-            </p>
-            <div className="text-xs font-semibold text-cyan-400 flex items-center gap-1">
-              <span>Launch SFC Scanner →</span>
-            </div>
-          </div>
-
-          {/* DISM Repair Card */}
-          <div 
-            onClick={() => onNavigate('dism')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-blue-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-3 group-hover:scale-110 transition-transform">
-              <Wrench className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-blue-300">
-              DISM Image & Component Store
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Run <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">CheckHealth</code>, <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">ScanHealth</code>, and <code className="text-blue-400 bg-slate-950 px-1 py-0.5 rounded">RestoreHealth</code> to fix corrupted WinSxS store images.
-            </p>
-            <div className="text-xs font-semibold text-blue-400 flex items-center gap-1">
-              <span>Open DISM Repair →</span>
-            </div>
-          </div>
-
-          {/* Disk Check Card */}
-          <div 
-            onClick={() => onNavigate('disk')}
-            className="bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 cursor-pointer transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3 group-hover:scale-110 transition-transform">
-              <HardDrive className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-bold text-slate-100 mb-1 group-hover:text-emerald-300">
-              Disk Check (CHKDSK)
-            </h4>
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Perform online file system analysis <code className="text-emerald-400 bg-slate-950 px-1 py-0.5 rounded">chkdsk C: /scan</code> and safely schedule boot sector repair.
-            </p>
-            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
-              <span>Open Disk Diagnostics →</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* System Status Summary Footer */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3">
-        <div className="flex items-center gap-2">
-          <Clock className="w-4 h-4 text-slate-500" />
-          <span>Last Scan Execution: <strong className="text-slate-200">{systemInfo.lastScan}</strong></span>
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-slate-500">Protection Engine: <strong className={systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'text-emerald-400' : 'text-amber-400'}>{systemInfo.defenderStatus.realTimeProtection && systemInfo.defenderStatus.antivirusEnabled ? 'Microsoft Defender Active' : 'Defender status unavailable or inactive'}</strong></span>
-          <button 
-            onClick={() => onNavigate('logs')}
-            className="text-cyan-400 hover:underline font-semibold"
-          >
-            View System Logs
-          </button>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {modules.map((m) => {
+            const Icon = m.icon;
+            return (
+              <button
+                key={m.tab}
+                type="button"
+                onClick={() => onNavigate(m.tab)}
+                className="group flex flex-col items-start rounded-2xl border border-slate-800 bg-slate-900 p-5 text-start transition hover:border-cyan-500/40 hover:bg-slate-800/70"
+              >
+                <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl border ${m.accent}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h4 className="text-sm font-bold text-slate-100 group-hover:text-cyan-300">
+                  {t(m.titleAr, m.titleEn)}
+                </h4>
+                <p className="mt-1.5 text-xs leading-5 text-slate-400">{t(m.descAr, m.descEn)}</p>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

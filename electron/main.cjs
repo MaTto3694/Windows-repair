@@ -10,6 +10,7 @@ let startupInProgress = false;
 let startupLogPath = null;
 let focusRequested = false;
 let fatalErrorShown = false;
+let desktopReady = false;
 
 function log(message) {
   const line = "[" + new Date().toISOString() + "] " + String(message) + "\r\n";
@@ -33,8 +34,20 @@ function showStartupError(error) {
   app.quit();
 }
 
-process.on("uncaughtException", (error) => showStartupError(error));
-process.on("unhandledRejection", (error) => showStartupError(error));
+process.on("uncaughtException", (error) => {
+  if (!desktopReady) {
+    showStartupError(error);
+  } else {
+    log("RUNTIME UNCAUGHT EXCEPTION: " + (error && error.stack ? error.stack : String(error)));
+  }
+});
+process.on("unhandledRejection", (error) => {
+  if (!desktopReady) {
+    showStartupError(error);
+  } else {
+    log("RUNTIME UNHANDLED REJECTION: " + (error && error.stack ? error.stack : String(error)));
+  }
+});
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -106,6 +119,7 @@ async function startDesktop() {
   log("Loading local Express server.");
   require(serverBundle);
   await waitForServer(serverPort);
+  desktopReady = true;
   log("Local Express server responded successfully.");
 
   if (app.commandLine.hasSwitch("trustkey-smoke-test")) {
